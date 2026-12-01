@@ -218,7 +218,8 @@ class BotoneraEditor(sdk.Editor):
                 for i, p in enumerate(pieces[: cfg["pads"]])]
         last = ctx.state.get("cart.last")
         ui.label(f"Último: {last['title']}" if last else "teclado numérico 1–0 o clic · suena sobre la emisión", "muted")
-        ui.custom("cartwall", pads=pads, command="cart.fire", active=ctx.state.get("cart.active", []))
+        ui.custom("cartwall", pads=pads, command="cart.fire", active=ctx.state.get("cart.active", []),
+                  remaining=ctx.state.get("cart.remaining", {}))
 
     # -- pestaña Eventos (programados) -------------------------------------------
     def _events(self, ui: UI) -> None:
@@ -483,7 +484,7 @@ RISK = {
                 "playout.clear", "playout.seek", "aux.seek", "aux.play", "aux.pause", "aux.stop", "aux.next",
                 "aux.stop_after", "aux.clear", "cart.fire", "stream.connect", "stream.disconnect", "stream.record",
                 "list.add", "list.remove", "list.move", "list.move_to"),
-    "config": ("stream.set", "audio.set_route", "audio.set_input", "audio.test"),
+    "config": ("stream.set", "audio.set_route", "audio.set_input", "audio.set_ducking", "audio.test"),
     "archivos": ("explorer.cd", "list.add_path", "explorer.add_folder", "list.load_m3u"),
     "normal": ("list.select", "explorer.group", "explorer.target", "explorer.mode", "varios.add", "varios.remove"),
 }
@@ -509,6 +510,7 @@ def register(host: sdk.Host, output=None, autoplay: bool | None = None) -> Playo
 
     host.register_command("audio.set_route", lambda ctx, dest, device=None: playout.set_route(str(dest), device))
     host.register_command("audio.set_input", lambda ctx, line, device=None: playout.set_input(str(line), device))
+    host.register_command("audio.set_ducking", lambda ctx, modo, pisador, jingle, fusion=None: playout.set_ducking(str(modo), pisador, jingle, fusion))
 
     def _test(ctx: sdk.Context, device: str | None = None) -> dict:
         from ..engine.output import test_tone

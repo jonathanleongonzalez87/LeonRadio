@@ -3,7 +3,9 @@
 Automatizador de radio con experiencia de estación vintage, hecho para 2026.
 Estación de prueba: **RRC – Rockland Radio Colombia** (https://rocklandradio.co/).
 
-## Versión 0.2.2
+## Versión 0.2.3
+
+Novedades de la 0.2.3: pestaña **Mezcla** en Preferencias (ducking por banda de voz y fusión antes del final del pisador), cuenta regresiva en la Botonera, análisis de loudness e intro/salida en segundo plano y las entidades Persona, Programa e Invitado.
 
 Novedades de la 0.2.2: sin carpeta de la emisora junto al programa, `iniciar-leonradio.bat` usa el audio de prueba incluido (`datos-de-prueba\Rockland Radio`) y la Botonera trae jingles, pisadores y separadores.
 
@@ -82,6 +84,7 @@ Necesita Python 3.12 o superior (python.org, marcando «Add python.exe to PATH»
 - **Streaming** (pestaña *Streaming* de Varios, como BUTT): transmite la mezcla principal a un servidor **Icecast 2** en MP3 (64–320 kbps), con reconexión automática, título y artista de cada canción, y grabación a archivo. Configura servidor, usuario, contraseña y punto de montaje en la pestaña *Servidor*; la contraseña se guarda solo en tu archivo de configuración local.
 - **Preferencias** (menú *Archivo ▸ Preferencias…* o Ctrl+,): elige la tarjeta de sonido de la salida principal, las 4 Auxiliares y la Botonera, agrupadas por interfaz de Windows; cada una puede salir por una tarjeta distinta. Se aplica al momento y se recuerda en `%LOCALAPPDATA%\LeonRadio\config.json`. La escucha previa y las entradas de línea se guardan, pero aún no se usan.
 
+- **Mezcla** (pestaña de Preferencias): cuánto baja la música mientras suena un pisador, separador o jingle. «Solo la banda de la voz» baja únicamente 300 Hz–3 kHz y deja graves y agudos, así el pisador se funde sin que se note el bajón; «Toda la música» es el comportamiento anterior (por defecto).
 - Probar la salida sin música: `%LOCALAPPDATA%\LeonRadio\venv\Scripts\leonradio.exe beep` (tono por el izquierdo y luego el derecho).
 - Ver los dispositivos: `leonradio devices`. Elegir uno: variable `LEONRADIO_DEVICE` (número o parte del nombre).
 - Empezar a sonar al arrancar: variable `LEONRADIO_AUTOPLAY=1`. Sin sonido (solo simulado): `leonradio serve --audio null`.

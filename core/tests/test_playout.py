@@ -68,6 +68,7 @@ def test_every_file_type_is_played_and_logged_with_its_file_type():
 
 def test_cart_voice_ducks_the_music_and_is_logged_as_cart():
     host, playout = plain_host()
+    playout.engine.duck_fusion_s = 0                                    # aquí se prueba el bajón en sí, sin fusión
     playout.add_to("emision", insert(host, "music", "Cancion", 30))
     playout.transport("emision", "play")
     run(playout, 1)
@@ -505,3 +506,98 @@ def test_salida_guardada_ausente_cae_a_la_predeterminada(monkeypatch):
     out.start(object())
     assert len(out.streams) == 1 and out.streams[0].dev is None
     assert "auriculares" in out.warnings[0]
+
+
+# --- ducking por banda ----------------------------------------------------------------------------------------------
+def _tono(f, n=44100, a=0.5):
+    import numpy as np
+
+    t = np.arange(n) / 44100
+    x = (a * np.sin(2 * np.pi * f * t)).astype(np.float32)
+    return np.stack([x, x], axis=1)
+
+
+def test_ducking_por_banda_baja_la_voz_y_respeta_graves_y_agudos():
+    import numpy as np
+
+    from leonradio_core.engine.engine import BandDucker
+
+    gain = np.full(4096, 10 ** (-10 / 20), dtype=np.float32)
+
+    def rms_tras_filtro(f):
+        d = BandDucker()
+        y = np.concatenate([d.process(_tono(f)[i:i + 4096], gain) for i in range(0, 40960, 4096)])
+        ref = _tono(f, 40960)
+        return 20 * np.log10(np.sqrt((y[8192:] ** 2).mean()) / np.sqrt((ref[8192:] ** 2).mean()))
+
+    assert rms_tras_filtro(1000) < -8.5        # el centro de la banda baja casi los 10 dB pedidos
+    assert abs(rms_tras_filtro(80)) < 1.0      # graves: casi intactos
+    assert abs(rms_tras_filtro(10000)) < 1.0   # agudos: casi intactos
+
+
+def test_ducking_por_banda_sin_voz_solo_retrasa():
+    import numpy as np
+
+    from leonradio_core.engine.engine import BandDucker
+
+    d = BandDucker()
+    x = _tono(1000, 8192)
+    y = np.concatenate([d.process(x[:4096], np.ones(4096, np.float32)), d.process(x[4096:], np.ones(4096, np.float32))])
+    r = d.TAPS // 2
+    assert np.allclose(y[r:], x[:len(x) - r], atol=1e-6)
+
+
+def test_set_ducking_valida_y_se_recuerda(tmp_path, monkeypatch):
+    monkeypatch.setenv("LEONRADIO_CONFIG", str(tmp_path / "c.json"))
+    host = sdk.Host(":memory:")
+    playout = builtin.register(host, output=NullOutput(), autoplay=False)
+    with pytest.raises(ValueError):
+        playout.set_ducking("raro", 4, 4)
+    with pytest.raises(ValueError):
+        playout.set_ducking("voz", 99, 4)
+    playout.set_ducking("voz", 4, 3)
+    assert playout.engine.duck_mode == "voz" and playout.duck_db["pisador"] == -4.0 and playout.duck_db["jingle"] == -3.0
+    again = builtin.register(sdk.Host(":memory:"), output=NullOutput(), autoplay=False)
+    assert again.ducking_info() == {"modo": "voz", "pisador": 4.0, "jingle": 3.0, "fusion": 2.0}
+
+
+def _motor_con_voz(fusion, seg=5):
+    from leonradio_core.engine.engine import Engine, Voice
+    from leonradio_core.engine.sources import SyntheticSource
+
+    e = Engine()
+    e.duck_fusion_s = fusion
+    e.voices.append(Voice({"id": 7, "kind": "pisador"}, SyntheticSource(seg * 44100, "x"), -10.0))
+    return e
+
+
+def _render(e, seg):
+    for _ in range(int(seg * 44100 / 1024)):
+        e.render(1024)
+
+
+def test_la_musica_vuelve_antes_de_que_termine_la_voz():
+    e = _motor_con_voz(2.0)                 # voz de 5 s: baja hasta los 3 s
+    _render(e, 2.5)
+    assert e._duck == pytest.approx(0.316, abs=0.05)
+    _render(e, 1.9)                         # 4,4 s: ya recuperó casi todo antes del final
+    assert e._duck > 0.9
+
+
+def test_sin_fusion_baja_hasta_que_termina():
+    e = _motor_con_voz(0.0)
+    _render(e, 4.5)
+    assert e._duck == pytest.approx(0.316, abs=0.05)
+
+
+def test_voz_corta_no_se_libera_antes_de_la_mitad():
+    e = _motor_con_voz(4.0, seg=3)          # fusión mayor que la voz: se libera a la mitad (1,5 s), no al inicio
+    _render(e, 1.0)
+    assert e._duck == pytest.approx(0.316, abs=0.05)
+
+
+def test_tiempo_restante_de_las_voces():
+    e = _motor_con_voz(2.0, seg=5)
+    assert e.voice_remaining() == {7: 5000}
+    _render(e, 2)
+    assert 2800 < e.voice_remaining()[7] < 3100

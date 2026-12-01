@@ -137,6 +137,42 @@ function buildAudio(body) {
   });
 }
 
+// ---------------------------------------------------------------- pestaña: mezcla (ducking)
+const DUCK_STEPS = [0, 2, 3, 4, 6, 8, 10, 12, 15, 20];
+function buildMix(body) {
+  body.append(el("p", "dlg-note", "Cuánto baja la música mientras suena un pisador, un separador o un jingle."));
+  getJSON("/api/audio").then((a) => {
+    const d = a.ducking || { modo: "completo", pisador: 10, jingle: 6, fusion: 2 };
+    const status = el("div", "dlg-status");
+    const mode = document.createElement("select");
+    [["completo", "Toda la música (como hasta ahora)"], ["voz", "Solo la banda de la voz (más natural)"]].forEach(([v, t]) => mode.append(new Option(t, v)));
+    mode.value = d.modo;
+    const depth = (cur) => {
+      const s = document.createElement("select");
+      const steps = DUCK_STEPS.includes(cur) ? DUCK_STEPS : [...DUCK_STEPS, cur].sort((x, y) => x - y);
+      steps.forEach((v) => s.append(new Option(v === 0 ? "No bajar" : `−${v} dB`, String(v))));
+      s.value = String(cur);
+      return s;
+    };
+    const pis = depth(d.pisador), jin = depth(d.jingle);
+    const fus = document.createElement("select");
+    [[0, "Cuando termina la pieza"], [1, "1 segundo antes de terminar"], [2, "2 segundos antes de terminar"], [3, "3 segundos antes de terminar"], [4, "4 segundos antes de terminar"], [6, "6 segundos antes de terminar"]]
+      .forEach(([v, t]) => fus.append(new Option(t, String(v))));
+    if (![0, 1, 2, 3, 4, 6].includes(d.fusion)) fus.append(new Option(`${d.fusion} segundos antes de terminar`, String(d.fusion)));
+    fus.value = String(d.fusion ?? 2);
+    const save = async () => {
+      try { await runCommand("audio.set_ducking", { modo: mode.value, pisador: Number(pis.value), jingle: Number(jin.value), fusion: Number(fus.value) }); status.textContent = "Guardado y aplicado."; status.classList.remove("bad"); }
+      catch (e) { status.textContent = `No se pudo guardar: ${e.message}`; status.classList.add("bad"); }
+    };
+    [mode, pis, jin, fus].forEach((s) => s.addEventListener("change", save));
+    const grid = el("div", "dlg-grid");
+    [["Ducking", mode], ["Pisadores y separadores", pis], ["Jingles", jin], ["La música vuelve a su nivel", fus]].forEach(([label, sel]) => {
+      const wrap = el("div", "dlg-ctl"); wrap.append(sel); grid.append(el("label", "dlg-lbl", label), wrap);
+    });
+    body.append(grid, el("p", "dlg-note", "En «solo la banda de la voz» la música conserva graves y agudos y solo cede el espacio donde habla el pisador: se nota menos el bajón. «La música vuelve a su nivel» elige cuánto antes de que termine el pisador la música recupera su volumen, para que se fundan sin un salto al final."), status);
+  }).catch((e) => body.append(el("p", "dlg-note warn", `No se pudo leer el ajuste: ${e.message}`)));
+}
+
 // ---------------------------------------------------------------- pestaña: vista
 function buildView(body, api) {
   body.append(el("p", "dlg-note", "Apariencia y diseño de paneles."));
@@ -155,13 +191,14 @@ export function initMenus(api) {
   if (!bar) return;
   const prefs = (tab = 0) => openDialog("Preferencias", [
     { label: "Dispositivos de audio", build: buildAudio },
+    { label: "Mezcla", build: buildMix },
     { label: "Vista", build: (b) => buildView(b, api) },
   ], tab);
 
   const MENUS = [
     ["Archivo", [["Preferencias…", () => prefs(0), "Ctrl+,"], ...(api.logout ? [["Salir", api.logout]] : [])]],
     ["Ver", [["Cambiar tema claro/oscuro", api.toggleTheme], ["Restablecer diseño de paneles", api.resetLayout]]],
-    ["Herramientas", [["Dispositivos de audio…", () => prefs(0)]]],
+    ["Herramientas", [["Preferencias…", () => prefs(0)]]],
     ["Ayuda", [
       ["Conectar el teléfono (QR)", () => window.open("/conectar", "_blank", "noopener")],
       ["Documentación", () => window.open("https://github.com/jonathanleongonzalez87/LeonRadio", "_blank", "noopener")],
