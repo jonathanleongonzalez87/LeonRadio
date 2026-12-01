@@ -333,6 +333,8 @@ def serve(library_dir: str | None, port: int = 8765, audio: str = "device", devi
     print(f"\nAudio: {out.name}" + ("  (SIN dispositivo: todo es simulado)" if out.simulated else ""))
     if not out.simulated and not app.state.playout.autoplay:
         print("La emisión empieza en PAUSA: pulsa ▶ Reproducir en el panel Aire (o inicia con --autoplay).")
+    from .estaciones.programacion import analisis
+    analisis.iniciar(app.state.host)              # en segundo plano: el servidor no espera (puede tardar con bibliotecas grandes)
     print(f"\nLeonRadio listo en  http://127.0.0.1:{port}/   (Ctrl+C para detener)")
     roots = ", ".join(n for n, _p in app.state.host.places())
     print(f"Carpetas permitidas para el Explorador: {roots or '(ninguna)'}  (más con: leonradio carpetas --agregar RUTA)")

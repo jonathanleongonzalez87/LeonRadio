@@ -47,3 +47,6 @@ Un addon puede agregar ficheros a una lista con los comandos `list.add` (audio d
 desde el motor, con `files.event_file(...)` / `files.other_file(...)`. Los tipos nuevos de `other` se muestran y se
 registran sin cambios; para que *hagan* algo al llegar su turno basta con que sean eventos de tipo `command`.
 Las plantillas de ejemplo están en `core/src/leonradio_core/data/event_files.json`.
+
+## Análisis de la biblioteca (A1)
+Tras arrancar, un hilo en segundo plano mide el **loudness (LUFS, EBU R128)** de cada pieza y, en la música, propone `intro_ms` (fin de una entrada suave) y `outro_ms` (donde empieza el desvanecimiento o el silencio final) por energía. Solo rellena marcas vacías: **nunca pisa una puesta a mano**. Piezas de más de 20 minutos o ilegibles se saltan (`analisis_v = -1`). Corre a prioridad baja y descansa la mitad del tiempo para no competir con el audio; con ~1,5 s por canción de 3,5 min, una biblioteca grande tarda horas en completarse (el avance sale en el estado `analisis.estado`). Las marcas son una **propuesta**, no una detección de voz.
