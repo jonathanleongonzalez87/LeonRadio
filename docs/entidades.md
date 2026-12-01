@@ -10,9 +10,9 @@ Estado: `existe` = ya está en el código; `pendiente` = por crear. El marco com
 | **Registro de emisión** | Qué sonó, cuándo y por dónde (historial) | Al Aire (se genera solo) | Programación, Producción, Dirección | existe (`playlog`, solo lectura en el marco) |
 | **Artista / Álbum / Género** | Catálogo musical | Programación | Al Aire, Dirección | existe (`artista`, `album`, `genero`) |
 | **Reloj / Parrilla / Franja** | Estructura horaria de la emisión | Programación | Al Aire, Dirección, Producción | pendiente |
-| **Programa** | Espacio con concepto, identidad, formato y horario | Dirección | todas | pendiente |
-| **Persona / Talento** | Locutores, productores, equipo | Dirección | todas | pendiente |
-| **Invitado** | Persona que participa en un programa | Al Aire | Producción, Dirección | pendiente |
+| **Programa** | Espacio con concepto, formato, estado y responsable (el horario es de la parrilla) | Dirección | todas | existe (`programa`) |
+| **Persona / Talento** | Locutores, productores, equipo (solo nombre, rol y notas) | Dirección | todas | existe (`persona`) |
+| **Invitado** | Persona que participa en un programa (solo nombre y notas) | Al Aire | Producción, Dirección | existe (`invitado`) |
 | **Escaleta / Guion** | Plan de un programa en emisión | Al Aire | Programación, Dirección | pendiente |
 | **Cliente / Anunciante** | Quien contrata pauta o patrocinio (solo nombre y notas: sin teléfonos, correos ni documentos) | Producción | Programación, Al Aire | existe (`cliente`) |
 | **Compromiso** | Cuñas contratadas: cuántas, de qué pieza, en qué vigencia y franja, de qué contrato | Producción | Programación (tandas), Al Aire | existe (`commitments`, gestionada por Producción desde A6) |
@@ -74,3 +74,8 @@ La misma prueba de ejemplo vive en `core/tests/test_entities.py` con una entidad
 - **Addons no aislados:** `entities.read` no impide que un addon malicioso llegue a `host` y tome un `writer`; se resuelve con la tarea C1 (aislamiento de addons), igual que la nota de S6.
 - **`risk="datos"` es hoy solo una etiqueta:** S7 debe hacerlo cumplir con permisos por usuario y rol.
 - **Migración m3:** su relleno carga todas las piezas en memoria (~10 s y ~170 MB con 200.000 piezas) y debe seguir corriendo al abrir la base, antes de `playout.start()`.
+
+## Deuda anotada (S10)
+- `persona.nombre_norm` no es único (dos personas pueden llamarse igual); evaluar aviso de duplicado en la pantalla de Dirección.
+- Archivar una persona o un programa deja referencias (`responsable_id`, `invitado.*_id`) apuntando a un registro archivado: las pantallas deben tolerarlo.
+- `notas` es texto libre: la pantalla debe avisar que no se escriban teléfonos, correos ni documentos.

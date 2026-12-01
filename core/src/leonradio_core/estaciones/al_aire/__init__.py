@@ -10,4 +10,9 @@ from ... import sdk
 
 
 def register(host: sdk.Host) -> None:
-    return None
+    from ... import entities
+    from . import entidades    # import tardío: db importa este paquete antes que entities
+
+    for entity in entidades.ALL:
+        host.entities.declare(entity)
+    entities.register_crud(host, "al_aire", ["invitado"])
