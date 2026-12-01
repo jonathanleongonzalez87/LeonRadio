@@ -47,6 +47,8 @@ Plataforma de gestión de una emisora con **audio real** (WASAPI), listas de fic
 
 ![Estación Programación](docs/img/programacion.png)
 
+![Estación Dirección](docs/img/direccion.png)
+
 ![Estación Producción](docs/img/produccion.png)
 
 ### Parrilla, relojes y programas

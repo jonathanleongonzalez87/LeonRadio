@@ -1,4 +1,4 @@
-"""Pantallazos de la Parrilla (hoja Semana, reloj-cronómetro) y de Programas (Dirección) para docs/img/.
+"""Pantallazos de la Parrilla (hoja Semana, reloj-cronómetro), de Programas y de las estaciones Programación y Dirección para docs/img/.
 
 Requisitos (fuera de las dependencias del proyecto):
     pip install playwright          # usa el Edge instalado; no descarga navegadores
@@ -72,4 +72,19 @@ with sync_playwright() as p:
     page.wait_for_timeout(800)
     tarjeta = page.locator(".rel-cab").first.locator("xpath=..")
     guardar(tarjeta, "parrilla-reloj")
+
+    # --- Estaciones con su diseño inicial (contexto limpio: sin diseños guardados) -----------------------------------
+    for nombre, archivo in (("Programación", "programacion"), ("Dirección", "direccion")):
+        limpio = browser.new_context(viewport={"width": 1600, "height": 1000})
+        pg = limpio.new_page()
+        pg.goto(URL)
+        pg.wait_for_selector("#splash.ready")
+        pg.click("#splash")
+        pg.wait_for_selector(".area .body")
+        pg.get_by_role("tab", name=nombre).click()
+        pg.wait_for_timeout(2500)
+        pg.mouse.move(0, 0)
+        pg.screenshot(path=str(OUT / f"{archivo}.png"))
+        print("guardado", OUT / f"{archivo}.png")
+        limpio.close()
     browser.close()
