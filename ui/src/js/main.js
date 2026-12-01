@@ -11,6 +11,7 @@ const store = {
   set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* sin almacenamiento */ } },
 };
 
+// Diseño inicial de las cuatro estaciones (el del dueño del proyecto, 2026-12). Quien ya tiene un diseño guardado conserva el suyo.
 const defaults = () => ({
   active: 0,
   list: [
@@ -19,18 +20,26 @@ const defaults = () => ({
         // franja superior delgada: Reloj | VU | Aire | Próxima | Controles
         split("h", area("reloj", true),
           split("h", area("vu", true),
-            split("h", area("aire", true), split("h", area("proxima", true), area("controles"), 0.4), 0.46), 0.25), 0.12),
-        // cuerpo: Varios (Botonera/Eventos/Explorador por pestañas) + Historial | Emisión con Metadatos debajo
+            split("h", area("aire", true), split("h", area("proxima", true), area("controles"), 0.4325), 0.3861), 0.2227), 0.1137),
+        // cuerpo: Varios + Historial | Emisión con Metadatos debajo
         split("h",
-          split("v", area("varios"), area("historial"), 0.6),
-          split("v", area("emision"), area("metadatos"), 0.78), 0.34),
-        0.22) },
-    // Programación abre con la Parrilla a la vista (arriba a la derecha) y la Emisión a la izquierda
+          split("v", area("varios"), area("historial"), 0.7806),
+          split("v", area("emision"), area("metadatos"), 0.78), 0.24),
+        0.197) },
+    // Programación: Aire + Eventos y Emisión + Historial a la izquierda, la Parrilla a la vista a la derecha
     { name: "Programación", tree: split("h",
-        split("v", area("programacion"), area("emision"), 0.3),
-        split("v", area("programacion.parrilla"), area("historial"), 0.72), 0.34) },
-    { name: "Dirección", tree: split("h", area("direccion.programas"), area("historial"), 0.5) },
-    { name: "Producción", tree: split("h", area("produccion"), area("historial"), 0.5) },
+        split("v",
+          split("v", area("aire"), area("eventos"), 0.5394),
+          split("v", area("emision", true), area("historial"), 0.5184), 0.5469),
+        area("programacion.parrilla"), 0.3548) },
+    // Dirección: Programas + Historial | Parrilla y, a su lado, Monitores sobre Emisión
+    { name: "Dirección", tree: split("h",
+        split("v", area("direccion.programas"), area("historial"), 0.8401),
+        split("h", area("programacion.parrilla"),
+          split("v", area("monitores", true), area("emision"), 0.4728), 0.6222), 0.4392) },
+    { name: "Producción", tree: split("h",
+        split("v", area("eventos"), area("historial"), 0.5),
+        area("produccion.comercial"), 0.3983) },
   ],
 });
 
