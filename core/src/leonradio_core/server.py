@@ -123,7 +123,7 @@ def create_app(
         with host.db_lock:
             db.close(host.db)
 
-    app = FastAPI(title="LeonRadio", version="0.2.2", lifespan=lifespan,
+    app = FastAPI(title="LeonRadio", version="0.2.3", lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)    # nadie los usa: menos superficie
     app.add_middleware(security.SecurityMiddleware, strict_host=strict_host)
     app.state.auth = auth.AuthState(require_auth=require_auth)
@@ -156,7 +156,8 @@ def create_app(
         info = host.state.get("audio.info") or {}
         return {"devices": devices, "inputs": inputs, "routes": info.get("routes", {}),
                 "selected_inputs": host.state.get("audio.inputs") or {}, "simulated": info.get("simulated", True),
-                "warnings": info.get("warnings", []), "active": info.get("device", "")}
+                "warnings": info.get("warnings", []), "active": info.get("device", ""),
+                "ducking": host.state.get("audio.ducking") or {"modo": "completo", "pisador": 10.0, "jingle": 6.0, "fusion": 2.0}}
 
     @app.get("/api/cover/{asset_id}", dependencies=[Depends(auth.current_principal)])
     def cover(asset_id: int) -> Response:
