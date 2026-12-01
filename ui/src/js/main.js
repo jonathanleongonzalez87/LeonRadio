@@ -25,9 +25,10 @@ const defaults = () => ({
           split("v", area("varios"), area("historial"), 0.6),
           split("v", area("emision"), area("metadatos"), 0.78), 0.34),
         0.22) },
+    // Programación abre con la Parrilla a la vista (arriba a la derecha) y la Emisión a la izquierda
     { name: "Programación", tree: split("h",
-        split("v", area("programacion"), area("varios"), 0.3),
-        split("v", area("emision"), area("historial"), 0.62), 0.4) },
+        split("v", area("programacion"), area("emision"), 0.3),
+        split("v", area("programacion.parrilla"), area("historial"), 0.72), 0.34) },
     { name: "Dirección", tree: split("h", area("direccion.programas"), area("historial"), 0.5) },
     { name: "Producción", tree: split("h", area("produccion"), area("historial"), 0.5) },
   ],
