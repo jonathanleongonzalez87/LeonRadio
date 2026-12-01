@@ -49,6 +49,7 @@ TIPOS = {"musica": "Música", "jingle": "Jingle", "pisador": "Pisador", "separad
          "mencion": "Mención"}
 DIAS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 PRESETS = {"lunes a viernes": [0, 1, 2, 3, 4], "sábado": [5], "domingo": [6], "todos": [0, 1, 2, 3, 4, 5, 6]}
+PRESETS_HORARIO = {"lunes a jueves": [0, 1, 2, 3], "viernes": [4], "sábado": [5], "domingo": [6], "todos": [0, 1, 2, 3, 4, 5, 6]}
 INESPERADO = ("ocurrió un problema al guardar. Vuelve a intentarlo; si sigue igual, avisa a quien administra la "
               "plataforma")
 FECHA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -187,34 +188,49 @@ def _intervalos(dia: int, desde: str, hasta: str) -> list[tuple[int, int]]:
     return _partir(dia * 1440 + h1 * 60, ((h2 - h1) % 24) * 60)
 
 
-def _rel(dp: dict, fila: dict) -> tuple[int, int]:
-    """Horas del programa medidas desde el inicio de su franja (sirve cuando la franja cruza la medianoche)."""
-    h1 = int(dp["desde"][:2])
+def horarios_de(reg) -> dict:
+    """Ajustes por día de las franjas activas: {(daypart_id, día): fila}. Se lee una vez por llamada."""
+    return {(h["daypart_id"], h["dia_semana"]): h for h in todas(reg, "daypart_horario")}
+
+
+def horario_efectivo(dp: dict, dia: int | None, horarios: dict) -> dict:
+    """ÚNICO lugar que decide las horas de una franja un día: el ajuste de ese día o, si no hay, el predeterminado de la
+    franja. Devuelve la franja con `desde` y `hasta` ya resueltos (`dia=None`: el predeterminado)."""
+    h = horarios.get((dp["id"], dia)) if dia is not None else None
+    return {**dp, "desde": h["desde"], "hasta": h["hasta"]} if h else dict(dp)
+
+
+def _rel(hr: dict, fila: dict) -> tuple[int, int]:
+    """Horas del programa medidas desde el inicio de su franja (sirve cuando la franja cruza la medianoche).
+    `hr`: la franja con su horario efectivo de ese día."""
+    h1 = int(hr["desde"][:2])
     return (int(fila["hora_desde"][:2]) - h1) % 24, (int(fila["hora_hasta"][:2]) - h1) % 24 or 24
 
 
-def _intervalos_fila(fila: dict, dp: dict) -> list[tuple[int, int]]:
+def _intervalos_fila(fila: dict, hr: dict) -> list[tuple[int, int]]:
     if fila.get("hora_desde") and fila.get("hora_hasta"):
-        d, h = _rel(dp, fila)
-        return _partir(fila["dia_semana"] * 1440 + (int(dp["desde"][:2]) + d) * 60, (h - d) * 60)
-    return _intervalos(fila["dia_semana"], dp["desde"], dp["hasta"])
+        d, h = _rel(hr, fila)
+        return _partir(fila["dia_semana"] * 1440 + (int(hr["desde"][:2]) + d) * 60, (h - d) * 60)
+    return _intervalos(fila["dia_semana"], hr["desde"], hr["hasta"])
 
 
-def _dentro(reg, fila: dict) -> None:
-    """Un programa lleva horas en punto dentro de su franja; una fila con reloj no lleva horas."""
+def _dentro(reg, fila: dict, horarios: dict | None = None) -> None:
+    """Un programa lleva horas en punto dentro de su franja ESE día; una fila con reloj no lleva horas."""
     if fila.get("programa_id") is None:
         if fila.get("hora_desde") or fila.get("hora_hasta"):
             raise ValueError("las horas son solo para programas: quítalas si la fila es de un reloj")
         return
     if not fila.get("hora_desde") or not fila.get("hora_hasta"):
         raise ValueError("un programa necesita «Desde (hora)» y «Hasta (hora)»: escribe en qué horas suena dentro de la franja")
-    dp = reg.get("daypart", fila["daypart_id"])
-    d, h = _rel(dp, fila)
+    dia = fila.get("dia_semana")
+    hr = horario_efectivo(reg.get("daypart", fila["daypart_id"]), dia, horarios_de(reg) if horarios is None else horarios)
+    d, h = _rel(hr, fila)
     if fila["hora_desde"] == fila["hora_hasta"]:
         raise ValueError("«Hasta (hora)» debe ser después de «Desde (hora)»: ajusta las horas")
-    largo = (int(dp["hasta"][:2]) - int(dp["desde"][:2])) % 24
+    largo = (int(hr["hasta"][:2]) - int(hr["desde"][:2])) % 24
     if d >= largo or h > largo:
-        raise ValueError(f"el programa debe quedar dentro de la franja «{dp['nombre']}» ({dp['desde']}–{dp['hasta']}): "
+        el_dia = f" el {DIAS[dia]}" if dia is not None else ""
+        raise ValueError(f"el programa debe quedar dentro de la franja «{hr['nombre']}» ({hr['desde']}–{hr['hasta']}){el_dia}: "
                          f"ajusta las horas")
     if h <= d:
         raise ValueError("«Hasta (hora)» debe ser después de «Desde (hora)»: ajusta las horas")
@@ -229,15 +245,17 @@ def _revisar_solape(reg, cand: dict, excluir: int | None = None) -> None:
     mismo tipo (base con base, programa con programa) si se cruzan las horas; un programa dentro de una franja con base
     no choca: así se anida."""
     dayparts = {d["id"]: d for d in todas(reg, "daypart", include_archived=True)}
+    horarios = horarios_de(reg)
     prog = cand.get("programa_id") is not None
-    mios = _intervalos_fila(cand, dayparts[cand["daypart_id"]])
+    mios = _intervalos_fila(cand, horario_efectivo(dayparts[cand["daypart_id"]], cand["dia_semana"], horarios))
     for otra in todas(reg, "parrilla"):
         if otra["id"] == excluir or otra["semana_id"] != cand["semana_id"] or (otra["programa_id"] is not None) != prog:
             continue
         dp2 = dayparts.get(otra["daypart_id"])
         if dp2 is None:
             continue
-        if any(a < d and c < b for a, b in mios for c, d in _intervalos_fila(otra, dp2)):
+        if any(a < d and c < b for a, b in mios
+               for c, d in _intervalos_fila(otra, horario_efectivo(dp2, otra["dia_semana"], horarios))):
             if prog:
                 nombre = reg.get("programa", otra["programa_id"])["nombre"]
                 raise ValueError(f"«{nombre}» ya suena el {DIAS[otra['dia_semana']]} de {otra['hora_desde']} a "
@@ -398,7 +416,9 @@ def _parrilla(reg, actual, v, parcial) -> dict:
     if out.get("reloj_id") is not None and not reg.list("reloj_slot", where={"reloj_id": out["reloj_id"]}, limit=1)["total"]:
         nombre = reg.get("reloj", out["reloj_id"])["nombre"]
         raise ValueError(f"el reloj «{nombre}» no tiene espacios: ábrelo en la pestaña «Relojes», agrégalos y vuelve")
-    _dentro(reg, juntas)
+    horarios = horarios_de(reg)
+    for dia in juntas.get("dias") or [juntas.get("dia_semana")]:          # el horario de la franja es de CADA día
+        _dentro(reg, {**juntas, "dia_semana": dia}, horarios)
     return out
 
 
@@ -524,6 +544,10 @@ def restaurar(host, entidad: str, id, who: str) -> None:
                 _revisar_solape(reg, fila, excluir=fila["id"])
             if entidad == "semana":
                 _revisar_cruce_semana(reg, fila, excluir=fila["id"])
+            if entidad == "daypart":                  # una franja archivada solo vuelve si no se cruza con las activas
+                for a, b, dia in _cruces([*todas(reg, "daypart"), fila], horarios_de(reg), solo=fila["id"]):
+                    raise ValueError(f"«{a}» se cruzaría con «{b}» el {DIAS[dia]}: archiva o ajusta una de las dos antes "
+                                     f"de restaurar")
             _escritor(host).restore(ENT[entidad], id, who=who)
     _seguro(entidad, run)
 
@@ -628,39 +652,41 @@ def celda_en(host, cuando: datetime) -> dict | None:
     dia_hoy = loc.date()
     dia_ayer = dia_hoy - timedelta(days=1)
     dayparts = {d["id"]: d for d in todas(host.entities, "daypart")}
+    horarios = horarios_de(host.entities)
     por_dia = {dia: {s["id"]: s for s in semanas_vigentes(host.entities, dia.isoformat())} for dia in (dia_hoy, dia_ayer)}
     hallados = []
     for r in todas(host.entities, "parrilla"):
         dp = dayparts.get(r["daypart_id"])
         if dp is None:
             continue
-        h1, h2 = int(dp["desde"][:2]), int(dp["hasta"][:2])
+        hr = horario_efectivo(dp, r["dia_semana"], horarios)
+        h1, h2 = int(hr["desde"][:2]), int(hr["hasta"][:2])
         cruza = h2 < h1
         for dia in (dia_hoy, dia_ayer):
             if r["dia_semana"] != dia.weekday():
                 continue
             ok = (loc.hour >= h1 if cruza else h1 <= loc.hour < h2) if dia == dia_hoy else (cruza and loc.hour < h2)
             if ok and r["semana_id"] in por_dia[dia]:
-                hallados.append((r, dp, por_dia[dia][r["semana_id"]]["vigente_desde"]))
+                hallados.append((r, hr, por_dia[dia][r["semana_id"]]["vigente_desde"]))
     inicio = loc.replace(minute=0, second=0, microsecond=0)
     fin = inicio + timedelta(hours=1)
     programas = []
-    for r, dp, desde in hallados:
+    for r, hr, desde in hallados:
         if r["programa_id"] is not None and r["hora_desde"] and r["hora_hasta"]:
-            d, h = _rel(dp, r)
-            ahora_rel = (loc.hour - int(dp["desde"][:2])) % 24
+            d, h = _rel(hr, r)
+            ahora_rel = (loc.hour - int(hr["desde"][:2])) % 24
             if d <= ahora_rel < h:
-                programas.append((r, dp, desde, inicio - timedelta(hours=ahora_rel - d),
+                programas.append((r, hr, desde, inicio - timedelta(hours=ahora_rel - d),
                                   inicio + timedelta(hours=h - ahora_rel)))
     if programas:                                  # empates (semanas cruzadas heredadas): la de vigencia más reciente
-        r, dp, _, inicio, fin = max(programas, key=lambda x: (x[2], x[0]["id"]))
+        r, hr, _, inicio, fin = max(programas, key=lambda x: (x[2], x[0]["id"]))
     else:
-        bases = [(r, dp, desde) for r, dp, desde in hallados if r["programa_id"] is None]
+        bases = [(r, hr, desde) for r, hr, desde in hallados if r["programa_id"] is None]
         if not bases:
             return None
-        r, dp, _ = max(bases, key=lambda x: (x[2], x[0]["id"]))
-    return {"parrilla_id": r["id"], "daypart": {"id": dp["id"], "nombre": dp["nombre"], "desde": dp["desde"],
-                                                 "hasta": dp["hasta"]},
+        r, hr, _ = max(bases, key=lambda x: (x[2], x[0]["id"]))
+    return {"parrilla_id": r["id"], "daypart": {"id": hr["id"], "nombre": hr["nombre"], "desde": hr["desde"],
+                                                 "hasta": hr["hasta"]},      # las horas de ESE día
             "reloj_id": r["reloj_id"], "programa_id": r["programa_id"], "inicio_hora": inicio, "fin_hora": fin,
             "semana_id": r["semana_id"]}
 
@@ -674,10 +700,10 @@ def _trozos(dia: int, ini: int, fin: int) -> list[tuple[int, int, int]]:
     return [(dia, ini, 1440), ((dia + 1) % 7, 0, fin - 1440)]
 
 
-def bloques_semana(filas: list[dict], dayparts: dict, relojes: dict, programas: dict) -> list[dict]:
+def bloques_semana(filas: list[dict], dayparts: dict, horarios: dict, relojes: dict, programas: dict) -> list[dict]:
     """Función pura: filas de la parrilla de UNA semana (el panel pasa solo las de la semana elegida; las archivadas no
-    cuentan) → bloques de la vista semanal.
-    Fila base = horas de su franja (de las 19:00 a las 00:00 → 19:00–24:00; si cruza de verdad, se parte en dos días);
+    cuentan) → bloques de la vista semanal. `horarios` = ajustes por día {(daypart_id, día): fila}.
+    Fila base = horas de su franja ese día (de las 19:00 a las 00:00 → 19:00–24:00; si cruza de verdad, se parte en dos días);
     fila de programa = sus horas dentro de la franja. `dayparts`, `relojes` y `programas` van por id.
     Devuelve primero los bloques de reloj y luego los de programa: {dia, desde_min, hasta_min, tipo, titulo, detalle,
     franja, parrilla_id, color_key}."""
@@ -690,30 +716,171 @@ def bloques_semana(filas: list[dict], dayparts: dict, relojes: dict, programas: 
                 bases[k] = r
     reloj, programa = [], []
     for r in bases.values():
-        dp = dayparts[r["daypart_id"]]
-        h1, h2 = int(dp["desde"][:2]), int(dp["hasta"][:2])
+        hr = horario_efectivo(dayparts[r["daypart_id"]], r["dia_semana"], horarios)
+        h1, h2 = int(hr["desde"][:2]), int(hr["hasta"][:2])
         largo = ((h2 - h1) % 24) * 60
         rl = relojes.get(r["reloj_id"])
         for dia, a, z in _trozos(r["dia_semana"], h1 * 60, h1 * 60 + largo):
             reloj.append({"dia": dia, "desde_min": a, "hasta_min": z, "tipo": "reloj",
-                          "titulo": rl["nombre"] if rl else "(reloj no disponible)", "detalle": "", "franja": dp["nombre"],
+                          "titulo": rl["nombre"] if rl else "(reloj no disponible)", "detalle": "", "franja": hr["nombre"],
                           "parrilla_id": r["id"], "color_key": r["reloj_id"] or 0, "color": None})
     for r in vigentes:
         if r["programa_id"] is None or not r["hora_desde"] or not r["hora_hasta"]:
             continue
-        dp = dayparts[r["daypart_id"]]
-        d, h = _rel(dp, r)
-        h1 = int(dp["desde"][:2])
+        hr = horario_efectivo(dayparts[r["daypart_id"]], r["dia_semana"], horarios)
+        d, h = _rel(hr, r)
+        h1 = int(hr["desde"][:2])
         pr = programas.get(r["programa_id"])
         archivado = pr is None or pr["archived"]
         for dia, a, z in _trozos(r["dia_semana"], (h1 + d) * 60, (h1 + h) * 60):
             programa.append({"dia": dia, "desde_min": a, "hasta_min": z, "tipo": "programa",
                              "titulo": "Programa archivado" if archivado else pr["nombre"],
-                             "detalle": "" if archivado else (pr.get("formato") or ""), "franja": dp["nombre"],
+                             "detalle": "" if archivado else (pr.get("formato") or ""), "franja": hr["nombre"],
                              "parrilla_id": r["id"], "color_key": r["programa_id"],
                              "color": paleta.hex_efectivo(None if archivado else pr.get("color"), r["programa_id"])})
     clave = lambda b: (b["dia"], b["desde_min"], b["parrilla_id"])  # noqa: E731
     return sorted(reloj, key=clave) + sorted(programa, key=clave)
+
+
+def franjas_semana(dayparts: list[dict], horarios: dict) -> list[dict]:
+    """Función pura: las franjas activas con sus horas de cada día → tramos de la banda lateral de la hoja
+    {dia, desde_min, hasta_min, nombre} (una franja que cruza la medianoche se parte en dos días)."""
+    out = []
+    for dp in dayparts:
+        for dia in range(7):
+            hr = horario_efectivo(dp, dia, horarios)
+            h1, h2 = int(hr["desde"][:2]), int(hr["hasta"][:2])
+            for d, a, z in _trozos(dia, h1 * 60, h1 * 60 + ((h2 - h1) % 24) * 60):
+                out.append({"dia": d, "desde_min": a, "hasta_min": z, "nombre": hr["nombre"]})
+    return sorted(out, key=lambda t: (t["dia"], t["desde_min"]))
+
+
+# -- horas por día de las franjas ---------------------------------------------------------------------------------------------
+def _cruces(dayparts: list[dict], horarios: dict, solo: int | None = None, dias=range(7)) -> list[tuple[str, str, int]]:
+    """Parejas de franjas que se pisan: (nombre, nombre, día en que empieza el cruce). Con `solo`: las de esa franja (en
+    `dias`) con cualquier otra; incluye la cola después de medianoche del día anterior."""
+    out, vistos = [], set()
+    for a in dayparts:
+        if solo is not None and a["id"] != solo:
+            continue
+        for b in dayparts:
+            if b["id"] == a["id"] or (solo is None and b["id"] < a["id"]):
+                continue
+            for da in dias:
+                ha = horario_efectivo(a, da, horarios)
+                for ini_a, fin_a in _intervalos(da, ha["desde"], ha["hasta"]):
+                    for db_ in range(7):
+                        hb = horario_efectivo(b, db_, horarios)
+                        for ini_b, fin_b in _intervalos(db_, hb["desde"], hb["hasta"]):
+                            if ini_a < fin_b and ini_b < fin_a:
+                                dia = (max(ini_a, ini_b) // 1440) % 7
+                                if (a["id"], b["id"], dia) not in vistos:
+                                    vistos.add((a["id"], b["id"], dia))
+                                    out.append((a["nombre"], b["nombre"], dia))
+    return out
+
+
+def _texto_cruce(a: str, b: str, dia: int) -> str:
+    return f"«{a}» y «{b}» se pisarían el {DIAS[dia]}: ajusta las horas para que una termine cuando empieza la otra"
+
+
+def avisos_franjas(dayparts: list[dict], horarios: dict) -> list[str]:
+    """Para el panel: cruces y huecos entre las franjas activas, con sus horas de cada día. Los cruces son error al guardar
+    (aquí solo salen si vienen de datos heredados); los huecos son aviso: la emisora puede tener minutos sin definir."""
+    if not dayparts:
+        return []
+    avisos = [_texto_cruce(a, b, d) for a, b, d in _cruces(dayparts, horarios)]
+    cubierto = [False] * SEMANA
+    for dp in dayparts:
+        for dia in range(7):
+            hr = horario_efectivo(dp, dia, horarios)
+            for ini, fin in _intervalos(dia, hr["desde"], hr["hasta"]):
+                for m in range(ini, fin):
+                    cubierto[m] = True
+    huecos, m = [], 0
+    while m < SEMANA:
+        if cubierto[m]:
+            m += 1
+            continue
+        ini = m
+        while m < SEMANA and not cubierto[m]:
+            m += 1
+        huecos.append((ini, m))
+    if len(huecos) > 1 and huecos[0][0] == 0 and huecos[-1][1] == SEMANA:         # el hueco da la vuelta a la semana
+        huecos[0] = (huecos[-1][0] - SEMANA, huecos[0][1])
+        huecos.pop()
+
+    def punto(x: int) -> str:
+        x %= SEMANA
+        return f"{DIAS[x // 1440]} {x % 1440 // 60:02d}:{x % 60:02d}"
+    if huecos:
+        lista = "; ".join(f"de {punto(i)} a {punto(f)}" for i, f in huecos[:3])
+        mas = f" y {len(huecos) - 3} más" if len(huecos) > 3 else ""
+        avisos.append(f"Hay horas sin franja: {lista}{mas}. Es solo un aviso: en esos tramos no suena nada de la parrilla.")
+    return avisos
+
+
+def _revisar_horario(reg, dp: dict, dias: list[int]) -> None:
+    """Tras cambiar las horas de una franja en `dias` (dentro de la transacción): ninguna otra franja se le cruza, los
+    programas anidados siguen dentro de ella ese día y sus filas no chocan con otras de la semana."""
+    horarios = horarios_de(reg)
+    for a, b, dia in _cruces(todas(reg, "daypart"), horarios, solo=dp["id"], dias=dias):
+        raise ValueError(_texto_cruce(a, b, dia))
+    for fila in todas(reg, "parrilla", where={"daypart_id": dp["id"]}):
+        if fila["dia_semana"] not in dias:
+            continue
+        try:
+            _dentro(reg, fila, horarios)
+        except ValueError:
+            hr = horario_efectivo(dp, fila["dia_semana"], horarios)
+            raise ValueError(f"«{reg.get('programa', fila['programa_id'])['nombre']}» dejaría de quedar dentro de «{dp['nombre']}» "
+                             f"el {DIAS[fila['dia_semana']]} ({hr['desde']}–{hr['hasta']}): cambia las horas del programa "
+                             f"antes de ajustar la franja") from None
+        _revisar_solape(reg, fila, excluir=fila["id"])
+
+
+def ajustar_horas(host, daypart_id, dias, desde, hasta, who: str) -> None:
+    """Fija las horas de una franja en esos días (si igualan al predeterminado, quita el ajuste). Todo o nada."""
+    reg = host.entities
+
+    def run() -> None:
+        dp = _activa(reg, "daypart", daypart_id, "elige una franja activa")
+        dias_ok = _dias(dias)
+        d, h = _hora(desde), _hora(hasta)
+        if d == h:
+            raise ValueError("la franja no puede empezar y terminar a la misma hora")
+        pred = horario_efectivo(dp, None, {})
+        with reg.transaction():
+            actuales = horarios_de(reg)
+            for dia in dias_ok:
+                ajuste = actuales.get((dp["id"], dia))
+                if (d, h) == (pred["desde"], pred["hasta"]):          # iguala al predeterminado: no se guarda nada
+                    if ajuste:
+                        _escritor(host).archive("daypart_horario", ajuste["id"], who=who)
+                elif ajuste:
+                    if (ajuste["desde"], ajuste["hasta"]) != (d, h):
+                        _escritor(host).update("daypart_horario", ajuste["id"], {"desde": d, "hasta": h}, who=who)
+                else:
+                    _escritor(host).create("daypart_horario", {"daypart_id": dp["id"], "dia_semana": dia, "desde": d,
+                                                               "hasta": h}, who=who)
+            _revisar_horario(reg, dp, dias_ok)
+    _seguro("daypart", run)
+
+
+def quitar_horas(host, daypart_id, dias, who: str) -> None:
+    """Quita el ajuste de esos días: vuelven a las horas predeterminadas de la franja."""
+    reg = host.entities
+
+    def run() -> None:
+        dp = _activa(reg, "daypart", daypart_id, "elige una franja activa")
+        dias_ok = _dias(dias)
+        with reg.transaction():
+            actuales = horarios_de(reg)
+            for dia in dias_ok:
+                if (dp["id"], dia) in actuales:
+                    _escritor(host).archive("daypart_horario", actuales[(dp["id"], dia)]["id"], who=who)
+            _revisar_horario(reg, dp, dias_ok)
+    _seguro("daypart", run)
 
 
 def reloj_al_aire(host, reloj_id: int, cuando: datetime) -> dict | None:
@@ -890,6 +1057,10 @@ def register(host: sdk.Host) -> None:
                           lambda ctx, categoria_id, dimension, valor: criterio_agregar(host, categoria_id, dimension, valor,
                                                                                        ctx.principal), risk="datos")
     host.register_command("categoria.criterio_quitar", lambda ctx, id: criterio_quitar(host, id, ctx.principal), risk="datos")
+    host.register_command("horario.ajustar", lambda ctx, daypart_id, dias, desde, hasta: ajustar_horas(
+        host, daypart_id, dias, desde, hasta, ctx.principal), risk="datos")
+    host.register_command("horario.quitar", lambda ctx, daypart_id, dias: quitar_horas(host, daypart_id, dias, ctx.principal),
+                          risk="datos")
 
     def ver(ctx, entidad, id=None, archivar=False) -> None:
         entidad = _entidad(entidad)
@@ -1022,6 +1193,48 @@ def register(host: sdk.Host) -> None:
         ctx.set_state("parrilla.sel", None)
         avisar(ctx, None)
 
+    def horario_campo(ctx, **valores) -> None:
+        """Borrador del formulario «Ajustar horas» de la pestaña «Franjas» (solo texto; se aplica con su botón)."""
+        malos = set(valores) - {"franja", "dias", "desde", "hasta"}
+        if malos or any(not isinstance(x, str) or len(x) > 80 for x in valores.values()):
+            raise ValueError("«Ajustar horas» no tiene ese campo o el valor no es válido")
+        ctx.set_state("parrilla.horario", {**(ctx.state.get("parrilla.horario") or {}), **valores})
+        avisar(ctx, None)
+
+    def _borrador_horario(ctx) -> tuple[int, list[int], dict]:
+        b = ctx.state.get("parrilla.horario") or {}
+        elige = lambda k: (b.get(k) or "").strip() and not (b.get(k) or "").startswith("(")  # noqa: E731
+        if not elige("franja"):
+            raise ValueError("elige la franja")
+        if not elige("dias"):
+            raise ValueError("elige los días")
+        low = b["dias"].strip().lower()
+        dias = PRESETS_HORARIO.get(low) or ([DIAS.index(low)] if low in DIAS else None)
+        if dias is None:
+            raise ValueError("elige los días de la lista")
+        return _por_nombre(reg, "daypart", b["franja"], "elige una franja activa"), dias, b
+
+    def horario_aplicar(ctx) -> None:
+        try:
+            dp_id, dias, b = _borrador_horario(ctx)
+            ajustar_horas(host, dp_id, dias, b.get("desde"), b.get("hasta"), ctx.principal)
+        except ValueError as exc:
+            avisar(ctx, "daypart", aviso=f"No se guardó: {_mensaje('daypart', exc)}.")
+            raise
+        ctx.set_state("parrilla.horario", {**b, "desde": "", "hasta": ""})
+        avisar(ctx, "daypart", listo=f"Horas de «{reg.get('daypart', dp_id)['nombre']}» ajustadas ({b['dias'].strip()}: "
+                                     f"{b['desde'].strip()}–{b['hasta'].strip()}).")
+
+    def horario_quitar(ctx) -> None:
+        try:
+            dp_id, dias, b = _borrador_horario(ctx)
+            quitar_horas(host, dp_id, dias, ctx.principal)
+        except ValueError as exc:
+            avisar(ctx, "daypart", aviso=f"No se quitó el ajuste: {_mensaje('daypart', exc)}.")
+            raise
+        avisar(ctx, "daypart", listo=f"«{reg.get('daypart', dp_id)['nombre']}» vuelve a sus horas predeterminadas "
+                                     f"({b['dias'].strip()}).")
+
     def archivados(ctx, entidad, ver=None) -> None:
         entidad = _entidad(entidad)
         estado = dict(ctx.state.get("parrilla.archivados") or {})
@@ -1033,5 +1246,8 @@ def register(host: sdk.Host) -> None:
     for name, fn, risk in (("parrilla.ver", ver, "normal"), ("parrilla.abrir", abrir, "normal"),
                            ("parrilla.cerrar", cerrar, "normal"), ("parrilla.campo", campo, "datos"),
                            ("parrilla.guardar", guardar, "datos"), ("parrilla.criterio", criterio, "datos"),
-                           ("parrilla.archivados", archivados, "normal"), ("parrilla.semana", elegir_semana, "normal")):
+                           ("parrilla.archivados", archivados, "normal"), ("parrilla.semana", elegir_semana, "normal"),
+                           ("parrilla.horario_campo", horario_campo, "normal"),
+                           ("parrilla.horario_aplicar", horario_aplicar, "datos"),
+                           ("parrilla.horario_quitar", horario_quitar, "datos")):
         host.register_command(name, fn, risk=risk)

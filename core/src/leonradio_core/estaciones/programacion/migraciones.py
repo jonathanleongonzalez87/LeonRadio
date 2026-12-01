@@ -1,5 +1,6 @@
 """Migraciones de Programación. SQL literal: una migración publicada no cambia nunca (solo `sqlite3` y `unicodedata`)."""
 
+import logging
 import sqlite3
 import unicodedata
 from collections import Counter
@@ -148,3 +149,81 @@ def m11_semana(conn: sqlite3.Connection) -> None:
                            (nombre, _norm(nombre), g["vigente_desde"], g["vigente_hasta"], now, now))
         conn.execute("UPDATE parrilla SET semana_id = ? WHERE semana_id IS NULL AND vigente_desde = ? AND vigente_hasta IS ?",
                      (cur.lastrowid, g["vigente_desde"], g["vigente_hasta"]))
+
+
+# A4c-2: las cuatro franjas globales (palabra base → nombre y horas estándar). Lista fija en código: nada de la base se interpola.
+_GLOBALES = {"madrugada": ("Madrugada", "00:00", "06:00"), "mañana": ("Mañana", "06:00", "12:00"),
+             "tarde": ("Tarde", "12:00", "19:00"), "noche": ("Noche", "19:00", "00:00")}
+
+
+def _palabra_base(nombre: str) -> str | None:
+    n = _norm(nombre)
+    return next((b for b in _GLOBALES if n == b or n.startswith(b + " ")), None)
+
+
+def m12_franjas_globales(conn: sqlite3.Connection) -> None:
+    """A4c-2: franjas globales (Madrugada, Mañana, Tarde, Noche) con horas por día. Solo agrega y archiva: crea las globales
+    que hagan falta, guarda en `daypart_horario` los días cuyas horas difieren del predeterminado, reapunta las filas de la
+    parrilla (cada una conserva su id; `daypart_legado_id` guarda la franja de antes) y archiva las franjas originales.
+    Una franja que no se reconoce, o que chocaría con las horas ya reclamadas por otra, no se toca (queda un aviso en el log)."""
+    log = logging.getLogger("leonradio.programacion")
+    std = """archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT NOT NULL"""
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS daypart_horario (id INTEGER PRIMARY KEY,
+        daypart_id INTEGER NOT NULL REFERENCES daypart(id), dia_semana INTEGER NOT NULL CHECK (dia_semana BETWEEN 0 AND 6),
+        desde TEXT NOT NULL, hasta TEXT NOT NULL, {std})""")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_daypart_horario_dia ON daypart_horario(daypart_id, dia_semana) "
+                 "WHERE archived = 0")
+    if "daypart_legado_id" not in {r["name"] for r in conn.execute("PRAGMA table_info(parrilla)")}:
+        conn.execute("ALTER TABLE parrilla ADD COLUMN daypart_legado_id INTEGER")
+    now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    franjas = conn.execute("SELECT id, nombre, desde, hasta, archived FROM daypart ORDER BY id").fetchall()
+    globales: dict[str, dict] = {}          # palabra base → {id, desde, hasta} (la franja que se llama exactamente así)
+    bloqueadas: set[str] = set()
+    for f in franjas:
+        base = _palabra_base(f["nombre"])
+        if base and _norm(f["nombre"]) == base:
+            if f["archived"]:
+                bloqueadas.add(base)
+            else:
+                globales[base] = {"id": f["id"], "desde": f["desde"], "hasta": f["hasta"]}
+    reclamado: dict[tuple[str, int], tuple[str, str]] = {}      # (base, día) → horas que ya dejó fijas alguien
+    for base, g in globales.items():
+        for (dia,) in conn.execute("SELECT DISTINCT dia_semana FROM parrilla WHERE daypart_id = ?", (g["id"],)):
+            reclamado[(base, dia)] = (g["desde"], g["hasta"])
+        for h in conn.execute("SELECT dia_semana, desde, hasta FROM daypart_horario WHERE daypart_id = ? AND archived = 0",
+                              (g["id"],)):
+            reclamado[(base, h["dia_semana"])] = (h["desde"], h["hasta"])
+    for f in franjas:
+        if f["archived"]:
+            continue                                            # las ya archivadas no se tocan ni dan horas a nadie
+        base = _palabra_base(f["nombre"])
+        if base is None:
+            log.warning("Programación: la franja con id %s no se reconoce como Madrugada, Mañana, Tarde o Noche; se deja igual",
+                        f["id"])
+            continue
+        if _norm(f["nombre"]) == base:
+            continue                                            # ya es la global
+        if base in bloqueadas:
+            log.warning("Programación: la franja «%s» no se unió porque su franja global está archivada", f["nombre"])
+            continue
+        quiere = (f["desde"], f["hasta"])
+        dias = [r[0] for r in conn.execute("SELECT DISTINCT dia_semana FROM parrilla WHERE daypart_id = ?", (f["id"],))]
+        if any(reclamado.get((base, d), quiere) != quiere for d in dias):
+            log.warning("Programación: la franja «%s» no se unió: sus horas chocan con otras de la misma franja global", f["nombre"])
+            continue
+        if base not in globales:
+            nombre, desde, hasta = _GLOBALES[base]
+            cur = conn.execute("INSERT INTO daypart (nombre, nombre_norm, desde, hasta, created_at, updated_at, created_by, "
+                               "updated_by) VALUES (?,?,?,?,?,?,'sistema','sistema')", (nombre, base, desde, hasta, now, now))
+            globales[base] = {"id": cur.lastrowid, "desde": desde, "hasta": hasta}
+        g = globales[base]
+        for d in dias:
+            if (base, d) not in reclamado and quiere != (g["desde"], g["hasta"]):
+                conn.execute("INSERT INTO daypart_horario (daypart_id, dia_semana, desde, hasta, created_at, updated_at, "
+                             "created_by, updated_by) VALUES (?,?,?,?,?,?,'sistema','sistema')",
+                             (g["id"], d, quiere[0], quiere[1], now, now))
+            reclamado[(base, d)] = quiere
+        conn.execute("UPDATE parrilla SET daypart_legado_id = daypart_id, daypart_id = ? WHERE daypart_id = ?",
+                     (g["id"], f["id"]))
+        conn.execute("UPDATE daypart SET archived = 1, updated_at = ?, updated_by = 'sistema' WHERE id = ?", (now, f["id"]))

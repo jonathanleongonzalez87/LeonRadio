@@ -53,7 +53,8 @@ def test_base_sintetica_es_v10_con_58_filas(v10_db):
     viejo.close()
 
 
-def test_migracion11_desde_v10_conserva_todo_y_es_idempotente(v10_db):
+def test_migracion11_desde_v10_conserva_todo_y_es_idempotente(v10_db, monkeypatch):
+    monkeypatch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:11])        # solo hasta m11: m12 (A4c-2) reapunta las franjas y se prueba aparte
     viejo = sqlite3.connect(str(v10_db))
     viejo.row_factory = sqlite3.Row
     antes = conteos(viejo)
@@ -62,7 +63,7 @@ def test_migracion11_desde_v10_conserva_todo_y_es_idempotente(v10_db):
         "archived FROM parrilla ORDER BY id")]
     viejo.close()
     conn = db.connect(v10_db)
-    assert db.version(conn) == len(db.MIGRATIONS) >= 11
+    assert db.version(conn) == len(db.MIGRATIONS) == 11
     assert conteos(conn) == antes and antes["parrilla"] == 58
     assert [tuple(r) for r in conn.execute(
         "SELECT id, dia_semana, daypart_id, reloj_id, programa_id, hora_desde, hora_hasta, vigente_desde, vigente_hasta, "
@@ -75,7 +76,7 @@ def test_migracion11_desde_v10_conserva_todo_y_es_idempotente(v10_db):
                        ("Parrilla 2027", "2027-01-01", None, "sistema")]
     por_semana = [r[0] for r in conn.execute("SELECT COUNT(*) FROM parrilla GROUP BY semana_id ORDER BY semana_id")]
     assert por_semana == [50, 3, 1, 4]
-    assert entities.check_declaration(conn, entidades.SEMANA) == [] and entities.check_declaration(conn, entidades.PARRILLA) == []
+    assert entities.check_declaration(conn, entidades.SEMANA) == []      # PARRILLA suma `daypart_legado_id` en m12
     esquema = conn.execute("SELECT sql FROM sqlite_master ORDER BY name").fetchall()
     datos = [tuple(r) for r in conn.execute("SELECT * FROM semana ORDER BY id")]
     migraciones.m11_semana(conn)                                                      # idempotente
