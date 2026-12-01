@@ -53,13 +53,15 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | A1 | A | Programación: detectar marcas intro/outro y loudness (en segundo plano tras el escaneo, #24) | 2 | hecho | S5 | Programación | @jonathanleongonzalez87 |
 | A2 | A | Programación: pisadores automáticos sobre la intro (#23) | 2 | pendiente | A1 | Programación | @jonathanleongonzalez87 |
 | A3 | A | Programación: metadatos ISRC, compositor, editorial (#8) | 2 | pendiente | S8 | Programación | @jonathanleongonzalez87 |
-| A4 | A | Programación: parrilla, relojes y dayparts | 3 | pendiente | S8 | Programación | @jonathanleongonzalez87 |
-| A5 | A | Programación: reglas de rotación (separación de artista/título, por década) | 3 | pendiente | A4 | Programación | @jonathanleongonzalez87 |
+| A4a | A | Programación: dayparts, relojes, categorías y parrilla (migración 8, comandos validados, «¿qué reloj toca a tal hora?») con panel «Parrilla» | 2 | hecho | S8 | Programación | @jonathanleongonzalez87 |
+| A4b | A | Programación: generador que propone la cola de la Emisión desde la parrilla («Agregar al final de Emisión») | 1 | pendiente | A4a | Programación | @jonathanleongonzalez87 |
+| A5 | A | Programación: reglas de rotación (separación de artista/título, por década) | 3 | pendiente | A4b | Programación | @jonathanleongonzalez87 |
 | A6a | A | Producción: clientes, contratos (pauta y patrocinio) y compromisos, con panel «Comercial» | 2 | hecho | S8 | Producción | @contactocergroup-art |
 | A6b | A | Producción: panel «Cumplimiento de pauta» (contratado vs emitido) | 1 | pendiente | A6a | Producción | @contactocergroup-art |
-| A7 | A | Programación + Producción: tandas comerciales ligadas a compromisos (#9) | 3 | pendiente | A4, A6a | Programación | @jonathanleongonzalez87 |
+| A7 | A | Programación + Producción: tandas comerciales ligadas a compromisos (#9) | 3 | pendiente | A4b, A6a | Programación | @jonathanleongonzalez87 |
 | A8 | A | Al Aire: escaleta, guiones e invitados («Mi programa») | 3 | pendiente | S10 | Al Aire | @jonathanleongonzalez87 |
 | A9 | A | Núcleo: usuarios, roles y permisos por estación (antes S7; pospuesta por el dueño: por ahora todas las estaciones tienen acceso total para probar) | 3 | pendiente | S5, S6 | Núcleo | @jonathanleongonzalez87 |
+| A10 | A | Programación: taxonomía musical en red (géneros, subgéneros y fusiones como grafo; origen por país, ciudad e idioma; ámbito anglo/latino/otros) | 3 | pendiente | A3, A4a | Programación | @jonathanleongonzalez87 |
 | B1 | B | Producción: presupuestos, inventario, mantenimiento y facturación | 3 | pendiente | A6a | Producción | @contactocergroup-art |
 | B2 | B | Reportes de música, pauta y operación (#10, #11) | 3 | pendiente | A3, A6b | Producción | @contactocergroup-art |
 | B3 | B | Dirección: identidad de programas, formatos, línea artística y talento | 3 | pendiente | S10 | Dirección | @contactocergroup-art |

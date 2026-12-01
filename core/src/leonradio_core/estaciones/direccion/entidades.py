@@ -1,6 +1,7 @@
 """Entidades de Dirección: personas (talento) y programas. Solo nombre y notas: sin teléfono, correo ni documento."""
 
 from ...entities import Entity, Field
+from ...paleta import CLAVES as COLORES
 
 PERSONA = Entity(
     "persona", "persona", owner="direccion", label="Persona", about="Locutores, productores y equipo de la emisora",
@@ -13,6 +14,6 @@ PROGRAMA = Entity(
     fields=(Field("nombre", required=True), Field("nombre_norm", derived_from="nombre", unique=True),
             Field("concepto", max_len=2000), Field("formato"),
             Field("estado", choices=("idea", "activo", "pausado", "finalizado")),
-            Field("responsable_id", "int", ref="persona")))
+            Field("responsable_id", "int", ref="persona"), Field("color", choices=COLORES, max_len=30)))
 
 ALL = (PERSONA, PROGRAMA)

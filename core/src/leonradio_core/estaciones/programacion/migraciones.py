@@ -83,3 +83,39 @@ def m7_analisis(conn: sqlite3.Connection) -> None:
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(assets)")}
     if "analisis_v" not in cols:
         conn.execute("ALTER TABLE assets ADD COLUMN analisis_v INTEGER")
+
+
+def m8_parrilla(conn: sqlite3.Connection) -> None:
+    """A4a: franjas del día, relojes, espacios, parrilla y categorías de música. Solo agrega tablas."""
+    std = """archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT NOT NULL"""
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS daypart (id INTEGER PRIMARY KEY,
+        nombre TEXT NOT NULL, nombre_norm TEXT NOT NULL UNIQUE, desde TEXT NOT NULL, hasta TEXT NOT NULL, {std})""")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS reloj (id INTEGER PRIMARY KEY,
+        nombre TEXT NOT NULL, nombre_norm TEXT NOT NULL UNIQUE, notas TEXT, {std})""")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS categoria (id INTEGER PRIMARY KEY,
+        nombre TEXT NOT NULL, nombre_norm TEXT NOT NULL UNIQUE, descripcion TEXT, {std})""")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS categoria_criterio (id INTEGER PRIMARY KEY,
+        categoria_id INTEGER NOT NULL REFERENCES categoria(id), dimension TEXT NOT NULL, valor TEXT NOT NULL, {std})""")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS reloj_slot (id INTEGER PRIMARY KEY,
+        reloj_id INTEGER NOT NULL REFERENCES reloj(id), orden INTEGER NOT NULL,
+        tipo TEXT NOT NULL CHECK (tipo IN ('musica','jingle','pisador','separador','tanda','mencion')),
+        categoria_id INTEGER REFERENCES categoria(id),
+        duracion_obj_s INTEGER NOT NULL CHECK (duracion_obj_s BETWEEN 1 AND 1800), etiqueta TEXT, {std})""")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS parrilla (id INTEGER PRIMARY KEY,
+        dia_semana INTEGER NOT NULL CHECK (dia_semana BETWEEN 0 AND 6),
+        daypart_id INTEGER NOT NULL REFERENCES daypart(id),
+        reloj_id INTEGER REFERENCES reloj(id), programa_id INTEGER REFERENCES programa(id),
+        vigente_desde TEXT NOT NULL, vigente_hasta TEXT, notas TEXT, {std},
+        CHECK ((reloj_id IS NULL) <> (programa_id IS NULL)))""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_slot_reloj ON reloj_slot(reloj_id, orden)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_parrilla_dia ON parrilla(dia_semana, daypart_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_criterio_categoria ON categoria_criterio(categoria_id)")
+
+
+def m9_programa_en_franja(conn: sqlite3.Connection) -> None:
+    """A4a (enmienda 2): un programa tiene su propio horario dentro de una franja. Solo agrega dos columnas a `parrilla`."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(parrilla)")}
+    for nombre in ("hora_desde", "hora_hasta"):
+        if nombre not in cols:
+            conn.execute(f"ALTER TABLE parrilla ADD COLUMN {nombre} TEXT")

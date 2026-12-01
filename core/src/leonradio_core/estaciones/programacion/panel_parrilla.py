@@ -1,0 +1,409 @@
+"""Panel «Parrilla» de Programación (A4a): semana, relojes, franjas y categorías de música."""
+
+from __future__ import annotations
+
+from datetime import datetime
+
+from ... import sdk
+from ...entities import norm
+from ...uischema import UI
+from . import dimensiones
+from . import parrilla as P
+
+PESTANAS = (("semana", "Semana"), ("reloj", "Relojes"), ("daypart", "Franjas"), ("categoria", "Categorías"))
+NUEVO = {"daypart": "Nueva franja", "reloj": "Nuevo reloj", "slot": "Nuevo espacio", "parrilla": "Nueva asignación",
+         "categoria": "Nueva categoría"}
+SIN_ARCHIVADOS = {"daypart": "No hay franjas archivadas.", "reloj": "No hay relojes archivados.",
+                  "categoria": "No hay categorías archivadas.", "parrilla": "No hay asignaciones archivadas."}
+DIAS_CORTOS = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
+ERROR = "No se pudo cargar la parrilla. Vuelve a intentarlo; si sigue igual, avisa a quien administra la plataforma."
+
+
+def _mmss(s: int) -> str:
+    return f"{s // 60}:{s % 60:02d}"
+
+
+def _leer(ctx: sdk.Context) -> dict:
+    ents = ctx.entities
+    d = {e: P.todas(ents, e, include_archived=True)
+         for e in ("daypart", "reloj", "reloj_slot", "parrilla", "categoria", "categoria_criterio", "programa")}
+    d["por_id"] = {e: {r["id"]: r for r in d[e]} for e in ("daypart", "reloj", "categoria", "programa")}
+    return d
+
+
+def _texto(nombre: str, key: str, label: str, value, placeholder: str = "", kind: str = "text") -> dict:
+    return {"key": key, "label": label, "kind": kind, "value": value, "placeholder": placeholder}
+
+
+def _select(key: str, label: str, value: str, opciones: list[str]) -> dict:
+    if value and value not in opciones:
+        opciones = [*opciones, value]
+    return {"key": key, "label": label, "kind": "select", "value": value or opciones[0], "options": opciones}
+
+
+class ParrillaPanel(sdk.Editor):
+    id, label, icon = "programacion.parrilla", "Parrilla", "▦"
+    station = "programacion"
+
+    def draw(self, ui: UI, ctx: sdk.Context) -> None:
+        ui.label("Parrilla", "title")
+        ui.label("Define las franjas del día, arma los relojes de una hora y decide qué reloj o programa va en cada día.",
+                 "muted")
+        try:
+            d = _leer(ctx)
+            tz = P.zona(ctx.config)
+            ahora = datetime.now(tz) if tz else datetime.now().astimezone()
+        except Exception:  # noqa: BLE001 - nunca el texto técnico en pantalla
+            sdk.log.exception("Programación: no se pudo leer la parrilla")
+            ui.label(ERROR, "warn")
+            ui.button("Reintentar", "parrilla.cerrar")
+            return
+        d["ahora"] = ahora
+        with ui.tabs("programacion.parrilla") as t:
+            for clave, nombre in PESTANAS:
+                with t.tab(nombre):
+                    self._avisos(ui, ctx, clave)
+                    getattr(self, f"_pestana_{clave}")(ui, ctx, d)
+
+    # -- piezas comunes --------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _avisos(ui: UI, ctx: sdk.Context, clave: str) -> None:
+        st = ctx.state
+        propias = {"semana": ("parrilla",), "reloj": ("reloj", "slot"), "daypart": ("daypart",),
+                   "categoria": ("categoria",)}[clave]
+        if st.get("parrilla.aviso_de") in (*propias, None):
+            if st.get("parrilla.aviso"):
+                ui.label(st["parrilla.aviso"], "warn")
+            if st.get("parrilla.listo"):
+                ui.label(st["parrilla.listo"], "ok")
+
+    @staticmethod
+    def _botones(ui: UI, ctx: sdk.Context, e: str, nuevo: bool = True) -> bool:
+        archivados = bool((ctx.state.get("parrilla.archivados") or {}).get(e))
+        with ui.row():
+            if nuevo and not archivados:
+                ui.button(NUEVO[e], "parrilla.ver", {"entidad": e})
+            ui.button("Activos", "parrilla.archivados", {"entidad": e, "ver": False}, size="sm", selected=not archivados)
+            ui.button("Archivados", "parrilla.archivados", {"entidad": e, "ver": True}, size="sm", selected=archivados)
+        return archivados
+
+    @staticmethod
+    def _acciones(e: str, r: dict, archivados: bool):
+        if archivados:
+            return UI.actions(("Restaurar", f"{e}.restaurar", {"id": r["id"]}))
+        return UI.actions(("Editar", "parrilla.ver", {"entidad": e, "id": r["id"]}),
+                          ("Archivar", "parrilla.ver", {"entidad": e, "id": r["id"], "archivar": True}))
+
+    def _formulario(self, ui: UI, ctx: sdk.Context, d: dict, e: str) -> None:
+        sel = ctx.state.get("parrilla.sel")
+        if not sel or sel.get("entidad") != e:
+            return
+        fila = None
+        if sel.get("id") is not None:
+            fila = next((r for r in d[P.ENT[e]] if r["id"] == sel["id"]), None)
+            if fila is None:
+                return
+        if sel.get("archivar"):
+            self._confirmar(ui, ctx, e, fila)
+            return
+        borrador = sel.get("borrador") if fila is None else None
+        ui.label(NUEVO[e] if fila is None else self._titulo(e, fila), "title")
+        valores = ({k: x if isinstance(x, str) else "" for k, x in borrador.items()} if borrador is not None
+                   else self._valores(d, e, fila))
+        ui.form("parrilla.campo", getattr(self, f"_campos_{e}")(d, valores))
+        if e == "parrilla" and (borrador is not None or (fila and fila["programa_id"] is not None)):
+            ui.label("¿No está el programa? Créalo en Dirección ▸ Programas.", "muted")
+        if e == "categoria" and fila is not None:
+            self._criterios(ui, ctx, d, fila)
+        ui.label("Rellena los campos y pulsa «Guardar»." if borrador is not None
+                 else "Los cambios se guardan al salir de cada campo.", "muted")
+        with ui.row():
+            if borrador is not None:
+                ui.button("Guardar", "parrilla.guardar")
+                ui.button("Cancelar", "parrilla.cerrar")
+            else:
+                ui.button("Cerrar", "parrilla.cerrar")
+
+    @staticmethod
+    def _titulo(e: str, fila: dict) -> str:
+        return P.nombre_de(e, fila) if e != "slot" else "Espacio del reloj"
+
+    def _confirmar(self, ui: UI, ctx: sdk.Context, e: str, fila: dict) -> None:
+        uso = P.mensaje_en_uso(ctx.entities, e, fila) if e != "slot" else None
+        if uso:
+            ui.label("No se puede archivar todavía", "title")
+            ui.label(uso, "warn")
+            ui.button("Entendido", "parrilla.cerrar")
+            return
+        if e == "slot":
+            ui.label(f"¿Archivar {self._nombre_espacio(ctx, fila)}?", "title")
+        else:
+            ui.label(f"¿Archivar {self._titulo(e, fila)}?", "title")
+        ui.label("Dejará de aparecer en las listas. No se borra nada: puedes restaurarlo desde «Archivados».")
+        with ui.row():
+            ui.button("Archivar", f"{e}.archivar", {"id": fila["id"]})
+            ui.button("Cancelar", "parrilla.cerrar")
+
+    @staticmethod
+    def _nombre_espacio(ctx: sdk.Context, fila: dict) -> str:
+        """«el espacio 3 (Música · Rock 80)»: su lugar entre los espacios activos del reloj."""
+        hermanos = sorted(P.todas(ctx.entities, "reloj_slot", where={"reloj_id": fila["reloj_id"]}),
+                          key=lambda x: (x["orden"], x["id"]))
+        n = next((i for i, x in enumerate(hermanos, 1) if x["id"] == fila["id"]), None)
+        cat = ctx.entities.get("categoria", fila["categoria_id"])["nombre"] if fila["categoria_id"] else None
+        detalle = " · ".join(x for x in (P.TIPOS[fila["tipo"]], cat or fila["etiqueta"]) if x)
+        return f"el espacio {n} ({detalle})" if n else f"el espacio ({detalle})"
+
+    # -- pestaña Semana ----------------------------------------------------------------------------------------------------
+    def _que(self, d: dict, r: dict) -> str:
+        if r["reloj_id"] is not None:
+            reloj = d["por_id"]["reloj"].get(r["reloj_id"])
+            return reloj["nombre"] if reloj else "(reloj no disponible)"
+        prog = d["por_id"]["programa"].get(r["programa_id"])
+        if prog is None or prog["archived"]:
+            return "Programa archivado"
+        return f"Programa: {prog['nombre']}"
+
+    @staticmethod
+    def _horas(r: dict) -> str:
+        return f"{r['hora_desde']}–{r['hora_hasta']}" if r["programa_id"] is not None and r["hora_desde"] else "Toda la franja"
+
+    def _pestana_semana(self, ui: UI, ctx: sdk.Context, d: dict) -> None:
+        dayparts = sorted((x for x in d["daypart"] if not x["archived"]), key=lambda x: (x["desde"], x["id"]))
+        con_espacios = {s["reloj_id"] for s in d["reloj_slot"] if not s["archived"]}
+        hay_reloj = any(not x["archived"] and x["id"] in con_espacios for x in d["reloj"])
+        hay_programa = any(not x["archived"] for x in d["programa"])
+        archivados = self._botones(ui, ctx, "parrilla", nuevo=bool(dayparts and (hay_reloj or hay_programa)))
+        self._formulario(ui, ctx, d, "parrilla")
+        filas = [r for r in d["parrilla"] if bool(r["archived"]) == archivados]
+        if not archivados:
+            if not dayparts and not (hay_reloj or hay_programa):
+                ui.label("Antes de armar la semana necesitas una franja (pestaña «Franjas») y un reloj con espacios "
+                         "(pestaña «Relojes»).", "muted")
+            elif not dayparts:
+                ui.label("Te falta una franja: créala en la pestaña «Franjas».", "muted")
+            elif not (hay_reloj or hay_programa):
+                ui.label("Te falta un reloj con espacios: créalo en la pestaña «Relojes».", "muted")
+            actual = P.celda_en(_Anfitrion(ctx, d), d["ahora"]) if dayparts else None
+            if actual:
+                fila_ahora = next(r for r in d["parrilla"] if r["id"] == actual["parrilla_id"])
+                ui.label(f"Ahora: {actual['daypart']['nombre']} · {self._que(d, fila_ahora)}", "ok")
+            hoy_iso = d["ahora"].date().isoformat()
+            ui.custom("semana", bloques=P.bloques_semana(d["parrilla"], d["por_id"]["daypart"], d["por_id"]["reloj"],
+                                                          d["por_id"]["programa"], hoy_iso),
+                      ahora={"dia": d["ahora"].weekday(), "min": d["ahora"].hour * 60 + d["ahora"].minute},
+                      command="parrilla.ver")
+            fuera = sum(1 for r in filas if not P.vigente_en(r, hoy_iso))
+            if fuera:
+                ui.label(f"{fuera} asignaci{'ón vencida o por empezar no aparece' if fuera == 1 else 'ones vencidas o por empezar no aparecen'}"
+                         f" en el horario; está{'' if fuera == 1 else 'n'} en la lista de abajo.", "muted")
+        if not filas:
+            ui.label(SIN_ARCHIVADOS["parrilla"] if archivados else "Aún no hay asignaciones.",
+                     "muted")
+            return
+        filas.sort(key=lambda r: (r["dia_semana"], d["por_id"]["daypart"][r["daypart_id"]]["desde"], r["id"]))
+        ui.table(["Día", "Franja", "Qué suena", "Horas", "Vigencia", "Acciones"],
+                 [[P.DIAS[r["dia_semana"]].capitalize(), d["por_id"]["daypart"][r["daypart_id"]]["nombre"], self._que(d, r),
+                   self._horas(r), P.fecha_corta(r["vigente_desde"]) + " – " + (P.fecha_corta(r["vigente_hasta"]) if r["vigente_hasta"] else "sin fin"),
+                   self._acciones("parrilla", r, archivados)] for r in filas], narrow_hide=[4])
+        ui.label(f"{len(filas)} asignaci{'ón' if len(filas) == 1 else 'ones'}", "muted")
+
+    # -- pestaña Relojes -----------------------------------------------------------------------------------------------------
+    def _pestana_reloj(self, ui: UI, ctx: sdk.Context, d: dict) -> None:
+        archivados = self._botones(ui, ctx, "reloj")
+        self._formulario(ui, ctx, d, "reloj")
+        filas = sorted((r for r in d["reloj"] if bool(r["archived"]) == archivados), key=lambda r: (norm(r["nombre"]), r["id"]))
+        if not filas:
+            ui.label(SIN_ARCHIVADOS["reloj"] if archivados else "Aún no hay relojes. Crea el primero con «Nuevo reloj».", "muted")
+            return
+        activos = [s for s in d["reloj_slot"] if not s["archived"]]
+        total = {r["id"]: sum(s["duracion_obj_s"] for s in activos if s["reloj_id"] == r["id"]) for r in filas}
+        rows = []
+        for r in filas:
+            acc = (UI.actions(("Restaurar", "reloj.restaurar", {"id": r["id"]})) if archivados else
+                   UI.actions(("Abrir", "parrilla.abrir", {"id": r["id"]}),
+                              ("Editar", "parrilla.ver", {"entidad": "reloj", "id": r["id"]}),
+                              ("Archivar", "parrilla.ver", {"entidad": "reloj", "id": r["id"], "archivar": True})))
+            rows.append([r["nombre"], f"{_mmss(total[r['id']])} de 60:00", acc])
+        ui.table(["Reloj", "Total", "Acciones"], rows)
+        if not archivados:
+            for r in filas:
+                t = total[r["id"]]
+                if t and t != 3600:
+                    dif = (f"Faltan {_mmss(3600 - t)}: agrega o ajusta espacios." if t < 3600
+                           else f"Sobran {_mmss(t - 3600)}: quita o ajusta espacios.")
+                    ui.label(f"«{r['nombre']}» suma {_mmss(t)}; una hora completa es 60:00. {dif}", "warn")
+        abierto = d["por_id"]["reloj"].get(ctx.state.get("parrilla.reloj"))
+        if abierto is None or archivados:
+            return
+        ui.separator()
+        ui.custom("reloj", **P.geometria_reloj(abierto["nombre"], [x for x in activos if x["reloj_id"] == abierto["id"]],
+                                               d["por_id"]["categoria"]), command="parrilla.ver",
+                  vacio_texto="Este reloj no tiene espacios. Agrega el primero con «Nuevo espacio».")
+        ui.label(f"Espacios de «{abierto['nombre']}»", "title")
+        self._formulario(ui, ctx, d, "slot")
+        ver_arch = self._botones(ui, ctx, "slot", nuevo=False)
+        if not ver_arch:
+            with ui.row():
+                ui.button(NUEVO["slot"], "parrilla.ver", {"entidad": "slot"})
+        todos = sorted((s for s in d["reloj_slot"] if s["reloj_id"] == abierto["id"] and bool(s["archived"]) == ver_arch),
+                       key=lambda s: (s["orden"], s["id"]))
+        if not todos:
+            ui.label("No hay espacios archivados." if ver_arch else
+                     "Este reloj no tiene espacios. Agrega el primero con «Nuevo espacio».", "muted")
+            return
+        rows = []
+        for n, s in enumerate(todos, 1):
+            cat = d["por_id"]["categoria"].get(s["categoria_id"]) if s["categoria_id"] else None
+            detalle = " · ".join(x for x in (cat["nombre"] if cat else None, s["etiqueta"]) if x) or "—"
+            if ver_arch:
+                acc = UI.actions(("Restaurar", "slot.restaurar", {"id": s["id"]}))
+            else:
+                botones = []
+                if n > 1:
+                    botones.append(("Subir", "slot.mover", {"id": s["id"], "delta": -1}))
+                if n < len(todos):
+                    botones.append(("Bajar", "slot.mover", {"id": s["id"], "delta": 1}))
+                botones += [("Editar", "parrilla.ver", {"entidad": "slot", "id": s["id"]}),
+                            ("Archivar", "parrilla.ver", {"entidad": "slot", "id": s["id"], "archivar": True})]
+                acc = UI.actions(*botones)
+            rows.append([n, P.TIPOS[s["tipo"]], detalle, _mmss(s["duracion_obj_s"]), acc])
+        ui.table(["N.º", "Tipo", "Detalle", "Duración objetivo", "Acciones"], rows, narrow_hide=[2])
+        ui.label(f"{len(todos)} espacio{'s' if len(todos) != 1 else ''}", "muted")
+
+    # -- pestaña Franjas -------------------------------------------------------------------------------------------------------
+    def _pestana_daypart(self, ui: UI, ctx: sdk.Context, d: dict) -> None:
+        archivados = self._botones(ui, ctx, "daypart")
+        self._formulario(ui, ctx, d, "daypart")
+        filas = sorted((r for r in d["daypart"] if bool(r["archived"]) == archivados), key=lambda r: (r["desde"], r["id"]))
+        if not filas:
+            ui.label(SIN_ARCHIVADOS["daypart"] if archivados else "Aún no hay franjas. Crea la primera, por ejemplo «Mañana» de 06:00 a 10:00.",
+                     "muted")
+            return
+        ui.table(["Franja", "Desde", "Hasta", "Acciones"],
+                 [[r["nombre"], r["desde"], r["hasta"], self._acciones("daypart", r, archivados)] for r in filas])
+        ui.label("Las horas van en punto. Si la franja cruza la medianoche (22:00 a 02:00) también vale.", "muted")
+
+    # -- pestaña Categorías -----------------------------------------------------------------------------------------------------
+    def _pestana_categoria(self, ui: UI, ctx: sdk.Context, d: dict) -> None:
+        archivados = self._botones(ui, ctx, "categoria")
+        self._formulario(ui, ctx, d, "categoria")
+        filas = sorted((r for r in d["categoria"] if bool(r["archived"]) == archivados), key=lambda r: (norm(r["nombre"]), r["id"]))
+        if not filas:
+            ui.label(SIN_ARCHIVADOS["categoria"] if archivados else
+                     "Aún no hay categorías. Una categoría agrupa música por criterios que defines tú (década, género…).", "muted")
+            return
+        crit = {}
+        for c in d["categoria_criterio"]:
+            if not c["archived"]:
+                crit.setdefault(c["categoria_id"], []).append(c)
+        rows = [[r["nombre"], self._resumen_criterios(ctx, crit.get(r["id"], [])), self._acciones("categoria", r, archivados)]
+                for r in filas]
+        ui.table(["Categoría", "Criterios", "Acciones"], rows, narrow_hide=[1])
+
+    @staticmethod
+    def _resumen_criterios(ctx: sdk.Context, criterios: list[dict]) -> str:
+        if not criterios:
+            return "Sin criterios (toda la música)"
+        host = _Anfitrion(ctx, None)
+        return "; ".join(f"{dimensiones.DIMENSIONES[c['dimension']].etiqueta}: "
+                         f"{dimensiones.DIMENSIONES[c['dimension']].mostrar(host, c['valor'])}"
+                         for c in sorted(criterios, key=lambda c: c["id"]) if c["dimension"] in dimensiones.DIMENSIONES)
+
+    def _criterios(self, ui: UI, ctx: sdk.Context, d: dict, cat: dict) -> None:
+        host = _Anfitrion(ctx, None)
+        crit = sorted((c for c in d["categoria_criterio"] if c["categoria_id"] == cat["id"] and not c["archived"]),
+                      key=lambda c: c["id"])
+        ui.label("La música debe cumplir todos los criterios. Si repites una dimensión, basta con uno de sus valores.", "muted")
+        if crit:
+            ui.table(["Dimensión", "Valor", "Acciones"],
+                     [[dimensiones.DIMENSIONES[c["dimension"]].etiqueta if c["dimension"] in dimensiones.DIMENSIONES else c["dimension"],
+                       dimensiones.DIMENSIONES[c["dimension"]].mostrar(host, c["valor"]) if c["dimension"] in dimensiones.DIMENSIONES else c["valor"],
+                       UI.actions(("Quitar", "categoria.criterio_quitar", {"id": c["id"]}))] for c in crit])
+        borrador = ctx.state.get("parrilla.criterio") or {}
+        etiquetas = [x.etiqueta for x in dimensiones.DIMENSIONES.values()]
+        ui.form("parrilla.campo", [
+            _select("criterio_dimension", "Dimensión", borrador.get("criterio_dimension") or etiquetas[0], etiquetas),
+            _texto("", "criterio_valor", "Valor", borrador.get("criterio_valor", ""), "Por ejemplo 80s o el nombre de un género")])
+        ui.button("Agregar criterio", "parrilla.criterio")
+
+    # -- formularios -------------------------------------------------------------------------------------------------------------
+    def _valores(self, d: dict, e: str, fila: dict) -> dict:
+        if e == "daypart":
+            return {"nombre": fila["nombre"], "desde": fila["desde"], "hasta": fila["hasta"]}
+        if e == "reloj":
+            return {"nombre": fila["nombre"], "notas": fila["notas"] or ""}
+        if e == "categoria":
+            return {"nombre": fila["nombre"], "descripcion": fila["descripcion"] or ""}
+        if e == "slot":
+            cat = d["por_id"]["categoria"].get(fila["categoria_id"]) if fila["categoria_id"] else None
+            return {"tipo": P.TIPOS[fila["tipo"]], "categoria_id": cat["nombre"] if cat else "",
+                    "duracion_obj_s": _mmss(fila["duracion_obj_s"]), "etiqueta": fila["etiqueta"] or ""}
+        dp = d["por_id"]["daypart"].get(fila["daypart_id"])
+        return {"dias": P.DIAS[fila["dia_semana"]].capitalize(), "daypart_id": self._op_franja(dp) if dp else "",
+                "reloj_id": self._nombre(d, "reloj", fila["reloj_id"]), "programa_id": self._nombre(d, "programa", fila["programa_id"]),
+                "hora_desde": fila["hora_desde"] or "", "hora_hasta": fila["hora_hasta"] or "", "_edita": "1",
+                "vigente_desde": P.fecha_corta(fila["vigente_desde"]),
+                "vigente_hasta": P.fecha_corta(fila["vigente_hasta"]) if fila["vigente_hasta"] else ""}
+
+    @staticmethod
+    def _nombre(d: dict, e: str, id) -> str:
+        fila = d["por_id"][e].get(id) if id is not None else None
+        return "" if fila is None else fila["nombre"] + (" (archivado)" if fila["archived"] else "")
+
+    @staticmethod
+    def _op_franja(dp: dict) -> str:
+        return f"{dp['nombre']} ({dp['desde']}–{dp['hasta']})"
+
+    def _campos_daypart(self, d: dict, v: dict) -> list[dict]:
+        return [_texto("", "nombre", "Nombre", v.get("nombre", ""), "Por ejemplo Mañana"),
+                _texto("", "desde", "Desde", v.get("desde", ""), "Hora en punto, por ejemplo 06:00"),
+                _texto("", "hasta", "Hasta", v.get("hasta", ""), "Hora en punto, por ejemplo 10:00")]
+
+    def _campos_reloj(self, d: dict, v: dict) -> list[dict]:
+        return [_texto("", "nombre", "Nombre", v.get("nombre", ""), "Por ejemplo Reloj Rock Uno"),
+                _texto("", "notas", "Notas", v.get("notas", ""), "Opcional")]
+
+    def _campos_categoria(self, d: dict, v: dict) -> list[dict]:
+        return [_texto("", "nombre", "Nombre", v.get("nombre", ""), "Por ejemplo Rock de los 80"),
+                _texto("", "descripcion", "Descripción", v.get("descripcion", ""), "Opcional")]
+
+    def _campos_slot(self, d: dict, v: dict) -> list[dict]:
+        cats = sorted((c["nombre"] for c in d["categoria"] if not c["archived"]), key=norm)
+        dur = v.get("duracion_obj_s", "")
+        return [_select("tipo", "Tipo", v.get("tipo") or "(elige el tipo)", ["(elige el tipo)", *P.TIPOS.values()]),
+                _select("categoria_id", "Categoría de música", v.get("categoria_id") or "(sin categoría)",
+                        ["(sin categoría)", *cats]),
+                _texto("", "duracion_obj_s", "Duración (mm:ss)", "" if dur in (None, 0) else dur,
+                       "Por ejemplo 3:30"),
+                _texto("", "etiqueta", "Etiqueta", v.get("etiqueta", ""), "Opcional, hasta 80 caracteres")]
+
+    def _campos_parrilla(self, d: dict, v: dict) -> list[dict]:
+        franjas = [self._op_franja(x) for x in sorted((x for x in d["daypart"] if not x["archived"]),
+                                                      key=lambda x: (x["desde"], x["id"]))]
+        relojes = [x["nombre"] for x in sorted((x for x in d["reloj"] if not x["archived"]), key=lambda x: norm(x["nombre"]))]
+        progs = [x["nombre"] for x in sorted((x for x in d["programa"] if not x["archived"]), key=lambda x: norm(x["nombre"]))]
+        dias = ["Lunes a viernes", "Todos", *(x.capitalize() for x in P.DIAS)]
+        elige = lambda k: bool(v.get(k)) and not str(v[k]).startswith("(")  # noqa: E731
+        edita = bool(v.get("_edita"))
+        es_programa = elige("programa_id")
+        campos = [_select("dias", "Días", v.get("dias") or "(elige los días)", ["(elige los días)", *dias]),
+                  _select("daypart_id", "Franja", v.get("daypart_id") or "(elige una franja)", ["(elige una franja)", *franjas])]
+        if es_programa:         # un programa tiene su horario dentro de la franja y no lleva reloj
+            campos += [_select("programa_id", "Programa", v["programa_id"], ["(ninguno)", *progs]),
+                       _texto("", "hora_desde", "Desde (hora)", v.get("hora_desde", ""), "Hora en punto, por ejemplo 10:00"),
+                       _texto("", "hora_hasta", "Hasta (hora)", v.get("hora_hasta", ""), "Hora en punto, por ejemplo 12:00")]
+        else:
+            campos.append(_select("reloj_id", "Reloj", v.get("reloj_id") or "(ninguno)", ["(ninguno)", *relojes]))
+            if not edita:
+                campos.append(_select("programa_id", "Programa (con su propio horario)", "(ninguno)", ["(ninguno)", *progs]))
+        return [*campos,
+                _texto("", "vigente_desde", "Vigente desde", v.get("vigente_desde", ""), "DD/MM/AAAA"),
+                _texto("", "vigente_hasta", "Vigente hasta (opcional)", v.get("vigente_hasta", ""), "DD/MM/AAAA")]
+
+
+class _Anfitrion:
+    """Lo mínimo de `Host` que usan `celda_en` y las dimensiones, sobre el contexto de solo lectura del panel."""
+
+    def __init__(self, ctx: sdk.Context, d: dict | None) -> None:
+        self.entities, self.config = ctx.entities, ctx.config
