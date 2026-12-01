@@ -1,4 +1,4 @@
-"""Panel «Parrilla» de Programación (A4a, A4c-1): semanas, relojes, franjas y categorías de música."""
+"""Panel «Parrilla» de Programación (A4a, A4c): semanas, relojes, franjas (con sus horas por día) y categorías de música."""
 
 from __future__ import annotations
 
@@ -28,6 +28,7 @@ def _leer(ctx: sdk.Context) -> dict:
     d = {e: P.todas(ents, e, include_archived=True)
          for e in ("semana", "daypart", "reloj", "reloj_slot", "parrilla", "categoria", "categoria_criterio", "programa")}
     d["por_id"] = {e: {r["id"]: r for r in d[e]} for e in ("semana", "daypart", "reloj", "categoria", "programa")}
+    d["horarios"] = P.horarios_de(ents)                   # ajustes por día de las franjas: {(franja, día): fila}
     return d
 
 
@@ -209,8 +210,9 @@ class ParrillaPanel(sdk.Editor):
             if actual:
                 fila_ahora = next(r for r in d["parrilla"] if r["id"] == actual["parrilla_id"])
                 ui.label(f"Ahora: {actual['daypart']['nombre']} · {self._que(d, fila_ahora)}", "ok")
-            ui.custom("semana", bloques=P.bloques_semana(propias, d["por_id"]["daypart"], d["por_id"]["reloj"],
+            ui.custom("semana", bloques=P.bloques_semana(propias, d["por_id"]["daypart"], d["horarios"], d["por_id"]["reloj"],
                                                           d["por_id"]["programa"]),
+                      franjas=P.franjas_semana(dayparts, d["horarios"]),
                       ahora={"dia": d["ahora"].weekday(), "min": d["ahora"].hour * 60 + d["ahora"].minute},
                       command="parrilla.ver")
         if not filas:
@@ -335,12 +337,45 @@ class ParrillaPanel(sdk.Editor):
         self._formulario(ui, ctx, d, "daypart")
         filas = sorted((r for r in d["daypart"] if bool(r["archived"]) == archivados), key=lambda r: (r["desde"], r["id"]))
         if not filas:
-            ui.label(SIN_ARCHIVADOS["daypart"] if archivados else "Aún no hay franjas. Crea la primera, por ejemplo «Mañana» de 06:00 a 10:00.",
-                     "muted")
+            ui.label(SIN_ARCHIVADOS["daypart"] if archivados else
+                     "Aún no hay franjas. Crea la primera, por ejemplo «Mañana» de 06:00 a 12:00.", "muted")
             return
-        ui.table(["Franja", "Desde", "Hasta", "Acciones"],
-                 [[r["nombre"], r["desde"], r["hasta"], self._acciones("daypart", r, archivados)] for r in filas])
-        ui.label("Las horas van en punto. Si la franja cruza la medianoche (22:00 a 02:00) también vale.", "muted")
+        ui.table(["Franja", "Predeterminado", "Acciones"],
+                 [[r["nombre"], f"{r['desde']}–{r['hasta']}", self._acciones("daypart", r, archivados)] for r in filas])
+        ui.label("Las horas van en punto. Si la franja cruza la medianoche (19:00 a 02:00) también vale. Las franjas son las "
+                 "mismas todos los días; cada día puede tener sus propias horas.", "muted")
+        if not archivados:
+            self._horas_por_dia(ui, ctx, d, filas)
+
+    def _horas_por_dia(self, ui: UI, ctx: sdk.Context, d: dict, franjas: list[dict]) -> None:
+        ui.separator()
+        ui.label("Horas de cada día", "title")
+        hor = d["horarios"]
+        filas = []
+        for f in franjas:
+            celdas = []
+            for dia in range(7):
+                hr = P.horario_efectivo(f, dia, hor)
+                texto = f"{hr['desde']}–{hr['hasta']}"
+                celdas.append(f"• {texto}" if (f["id"], dia) in hor else texto)
+            filas.append([f["nombre"], f"{f['desde']}–{f['hasta']}", *celdas])
+        ui.table(["Franja", "Predeterminado", *DIAS_CORTOS], filas, narrow_hide=[1])
+        ui.label("Los días con • tienen horas distintas de las predeterminadas.", "muted")
+        for aviso in P.avisos_franjas(franjas, hor):
+            ui.label(aviso, "warn")
+        b = ctx.state.get("parrilla.horario") or {}
+        ui.label("Ajustar horas", "title")
+        ui.form("parrilla.horario_campo", [
+            _select("franja", "Franja", b.get("franja") or "(elige la franja)", ["(elige la franja)", *(f["nombre"] for f in franjas)]),
+            _select("dias", "Días", b.get("dias") or "(elige los días)",
+                    ["(elige los días)", "Lunes a jueves", "Viernes", "Sábado", "Domingo", "Todos",
+                     *(x.capitalize() for x in P.DIAS if x not in ("viernes", "sábado", "domingo"))]),
+            _texto("", "desde", "Desde", b.get("desde", ""), "Hora en punto, por ejemplo 07:00"),
+            _texto("", "hasta", "Hasta", b.get("hasta", ""), "Hora en punto, por ejemplo 13:00")])
+        with ui.row():
+            ui.button("Ajustar horas", "parrilla.horario_aplicar")
+            ui.button("Quitar ajuste", "parrilla.horario_quitar")
+        ui.label("«Quitar ajuste» devuelve esos días a las horas predeterminadas de la franja.", "muted")
 
     # -- pestaña Categorías -----------------------------------------------------------------------------------------------------
     def _pestana_categoria(self, ui: UI, ctx: sdk.Context, d: dict) -> None:

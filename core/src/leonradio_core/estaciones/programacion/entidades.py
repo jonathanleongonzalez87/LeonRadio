@@ -25,7 +25,7 @@ GENERO = Entity(
     fields=(Field("nombre", required=True), Field("nombre_norm", derived_from="nombre", unique=True)))
 
 DAYPART = Entity(
-    "daypart", "daypart", owner="programacion", label="Franja del día", about="Tramo con nombre del día (Mañana, Tarde…)",
+    "daypart", "daypart", owner="programacion", label="Franja del día", about="Tramo con nombre del día (Mañana, Tarde…); `desde`/`hasta` son su horario predeterminado",
     fields=(Field("nombre", required=True), Field("nombre_norm", derived_from="nombre", unique=True),
             Field("desde", required=True, max_len=5), Field("hasta", required=True, max_len=5)))   # "HH:00"
 
@@ -61,6 +61,7 @@ PARRILLA = Entity(
             Field("reloj_id", "int", ref="reloj"), Field("programa_id", "int", ref="programa"),   # exactamente uno
             Field("hora_desde", max_len=5), Field("hora_hasta", max_len=5),   # solo programas: "HH:00" dentro de la franja
             Field("vigente_desde", "date", required=True), Field("vigente_hasta", "date"),   # legadas: no se leen (ver `semana`)
+            Field("daypart_legado_id", "int"),             # franja de antes de m12 (solo rastro: no se lee para resolver)
             Field("notas", max_len=2000)))
 
 SEMANA = Entity(
@@ -68,4 +69,11 @@ SEMANA = Entity(
     fields=(Field("nombre", required=True), Field("nombre_norm", derived_from="nombre", unique=True),
             Field("vigente_desde", "date", required=True), Field("vigente_hasta", "date"), Field("notas", max_len=2000)))
 
-ALL = (PIEZA, ARTISTA, ALBUM, GENERO, DAYPART, RELOJ, CATEGORIA, CATEGORIA_CRITERIO, RELOJ_ESPACIO, SEMANA, PARRILLA)
+DAYPART_HORARIO = Entity(
+    "daypart_horario", "daypart_horario", owner="programacion", label="Horario de la franja en un día",
+    about="Ajuste de las horas de una franja para un día de la semana", title="dia_semana",
+    fields=(Field("daypart_id", "int", ref="daypart", required=True), Field("dia_semana", "int", required=True),
+            Field("desde", required=True, max_len=5), Field("hasta", required=True, max_len=5)))   # "HH:00"
+
+ALL = (PIEZA, ARTISTA, ALBUM, GENERO, DAYPART, DAYPART_HORARIO, RELOJ, CATEGORIA, CATEGORIA_CRITERIO, RELOJ_ESPACIO, SEMANA,
+       PARRILLA)

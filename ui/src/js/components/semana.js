@@ -1,6 +1,7 @@
 // Horario semanal (A4a): 24 horas × 7 días, como una hoja de papelería. Los relojes base van de fondo y los programas
 // encima, como bloques de color. Props (JSON, no de confianza: solo textContent y números validados):
 //   bloques: [{dia 0–6, desde_min, hasta_min, tipo "programa"|"reloj", titulo, detalle, franja, parrilla_id, color_key}]
+//   franjas: [{dia 0–6, desde_min, hasta_min, nombre}] las franjas globales con las horas de CADA día (banda lateral)
 //   ahora: {dia, min} (hoy, hora de la emisora) · command: comando que abre la edición (parrilla.ver)
 import { runCommand } from "../api.js";
 
@@ -19,6 +20,9 @@ export function semana(props, ctx) {
     franja: String(b?.franja ?? ""), id: Number.isInteger(b?.parrilla_id) ? b.parrilla_id : null,
     color: Math.abs(Math.trunc(Number(b?.color_key) || 0)) % NCOLORES, hex: /^#[0-9a-fA-F]{6}$/.test(b?.color) ? b.color : null,
   })).filter((b) => b.dia !== null && b.a !== null && b.z !== null && b.z > b.a);
+  const franjas = (Array.isArray(props.franjas) ? props.franjas : []).map((f) => ({
+    dia: num(f?.dia, 0, 6), a: num(f?.desde_min, 0, 1440), z: num(f?.hasta_min, 0, 1440), nombre: String(f?.nombre ?? ""),
+  })).filter((f) => f.dia !== null && f.a !== null && f.z !== null && f.z > f.a);
   const hoy = props.ahora && num(props.ahora.dia, 0, 6) !== null ? { dia: num(props.ahora.dia, 0, 6), min: num(props.ahora.min, 0, 1439) ?? 0 } : null;
 
   const head = el("div", "sem-row sem-head");
@@ -36,8 +40,10 @@ export function semana(props, ctx) {
   body.append(band, hours);
   const cols = DIAS.map((n, i) => { const c = el("div", `sem-day${hoy && hoy.dia === i ? " hoy" : ""}`); body.append(c); return c; });
 
-  if (hoy) {                               // banda lateral: las franjas de hoy
-    bloques.filter((b) => b.tipo === "reloj" && b.dia === hoy.dia).forEach((b) => {
+  if (hoy) {                               // banda lateral: las franjas de hoy con sus horas de hoy (si no llegan, las de los relojes)
+    const tramos = franjas.length ? franjas.filter((f) => f.dia === hoy.dia).map((f) => ({ a: f.a, z: f.z, franja: f.nombre }))
+      : bloques.filter((b) => b.tipo === "reloj" && b.dia === hoy.dia);
+    tramos.forEach((b) => {
       const s = el("span", "sem-band-seg", b.franja);
       s.style.top = `calc(${b.a / 60} * var(--sem-h))`;
       s.style.height = `calc(${(b.z - b.a) / 60} * var(--sem-h))`;
