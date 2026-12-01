@@ -7,7 +7,7 @@ LeonRadio es **una sola plataforma** para gestionar una emisora. Tiene cuatro **
 
 | Estación | Para qué sirve | Código |
 |---|---|---|
-| **Al Aire** | Emisión, escaleta, guiones, invitados, audiencia | `builtin/` (hoy) → `estaciones/al_aire/` |
+| **Al Aire** | Emisión, escaleta, guiones, invitados, audiencia | `builtin/` (emisión) y `estaciones/al_aire/` (paneles nuevos) |
 | **Programación** | Parrilla, librería, artistas, fórmulas, rotaciones | `estaciones/programacion/` |
 | **Dirección** | Identidad de programas, formatos, talento, estrategia | `estaciones/direccion/` |
 | **Producción** | Presupuestos, contratos, patrocinios, pauta, facturación, informes | `estaciones/produccion/` |
