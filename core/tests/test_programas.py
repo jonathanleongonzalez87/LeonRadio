@@ -169,10 +169,10 @@ def test_persona_crud_y_privacidad(host):
 
 
 def test_archivar_programa_en_uso_avisa(host):
+    run(host, "semana.crear", nombre="Parrilla 2026", vigente_desde="2026-12-01")
     man = run(host, "daypart.crear", nombre="Mañana Semana", desde="06:00", hasta="12:00")
     pid = run(host, "programa.crear", nombre="El Jolgorio")
-    run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=pid, hora_desde="10:00", hora_hasta="12:00",
-        vigente_desde="2026-12-01")
+    run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=pid, hora_desde="10:00", hora_hasta="12:00")
     run(host, "programas.ver", entidad="programa", id=pid, archivar=True)
     textos = [n.get("text") or n.get("label") for n in panel(host, "Programas") if n["t"] in ("label", "button")]
     assert "No se puede archivar todavía" in textos and "Entendido" in textos and "Archivar" not in textos
@@ -224,11 +224,11 @@ def test_http_crea_y_error_legible(tmp_path, monkeypatch):
 def test_bloques_semana_llevan_el_color_del_programa():
     dps = {1: {"nombre": "Mañana Semana", "desde": "06:00", "hasta": "12:00"}}
     fila = {"id": 1, "archived": 0, "dia_semana": 0, "daypart_id": 1, "reloj_id": None, "programa_id": 5, "hora_desde": "10:00",
-            "hora_hasta": "12:00", "vigente_desde": "2026-01-01", "vigente_hasta": None}
+            "hora_hasta": "12:00", "semana_id": 1}
     con = {5: {"nombre": "El Jolgorio", "formato": None, "archived": 0, "color": "borgona"}}
     sin = {5: {"nombre": "El Jolgorio", "formato": None, "archived": 0, "color": None}}
-    assert parrilla.bloques_semana([fila], dps, {}, con, "2026-12-07")[0]["color"] == paleta.hex_de("borgona")
-    assert parrilla.bloques_semana([fila], dps, {}, sin, "2026-12-07")[0]["color"] == paleta.hex_de(paleta.automatico(5))
+    assert parrilla.bloques_semana([fila], dps, {}, con)[0]["color"] == paleta.hex_de("borgona")
+    assert parrilla.bloques_semana([fila], dps, {}, sin)[0]["color"] == paleta.hex_de(paleta.automatico(5))
 
 
 def test_componentes_js_nuevos_registrados_sin_innerhtml():

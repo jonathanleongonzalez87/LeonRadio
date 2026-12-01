@@ -54,7 +54,13 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | A2 | A | Programación: pisadores automáticos sobre la intro (#23) | 2 | pendiente | A1 | Programación | @jonathanleongonzalez87 |
 | A3 | A | Programación: metadatos ISRC, compositor, editorial (#8) | 2 | pendiente | S8 | Programación | @jonathanleongonzalez87 |
 | A4a | A | Programación: dayparts, relojes, categorías y parrilla (migración 8, comandos validados, «¿qué reloj toca a tal hora?») con panel «Parrilla» | 2 | hecho | S8 | Programación | @jonathanleongonzalez87 |
-| A4b | A | Programación: generador que propone la cola de la Emisión desde la parrilla («Agregar al final de Emisión») | 1 | pendiente | A4a | Programación | @jonathanleongonzalez87 |
+| A4c-1 | A | Programación: semana como plantilla con nombre y vigencia (migración 11) | 1 | hecho | A4a | Programación | @jonathanleongonzalez87 |
+| A4c-2 | A | Programación: franjas globales (Madrugada, Mañana, Tarde, Noche) con horario por día; reemplaza las 16 sin borrar (migración 12) | 2 | pendiente | A4c-1 | Programación | @jonathanleongonzalez87 |
+| A4c-3 | A | Programación: reloj por hora en programas de varias horas; panel y hoja «Semana» (migración 13) | 1 | pendiente | A4c-2 | Programación | @jonathanleongonzalez87 |
+| A4d-1 | A | Programación: catálogo editable de momentos del reloj (tanda, cápsula, cuña protegida, mención, jingle, noticias, hora y clima…) | 2 | pendiente | A4c-3 | Programación | @jonathanleongonzalez87 |
+| A4d-2 | A | Programación: fórmulas de programación musical en los relojes (patrón de categorías y Top N con ranking) | 2 | pendiente | A4c-3 | Programación | @jonathanleongonzalez87 |
+| A4b | A | Programación: generador que propone la cola de la Emisión desde la parrilla («Agregar al final de Emisión») | 1 | pendiente | A4d-1, A4d-2 | Programación | @jonathanleongonzalez87 |
+| A4d-3 | A | Al Aire: panel de menciones (lo que el locutor debe leer en el reloj en curso) | 1 | pendiente | A4d-1, A4b | Al Aire | @jonathanleongonzalez87 |
 | A5 | A | Programación: reglas de rotación (separación de artista/título, por década) | 3 | pendiente | A4b | Programación | @jonathanleongonzalez87 |
 | A6a | A | Producción: clientes, contratos (pauta y patrocinio) y compromisos, con panel «Comercial» | 2 | hecho | S8 | Producción | @contactocergroup-art |
 | A6b | A | Producción: panel «Cumplimiento de pauta» (contratado vs emitido) | 1 | pendiente | A6a | Producción | @contactocergroup-art |
