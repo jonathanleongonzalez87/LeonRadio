@@ -64,6 +64,7 @@ Repo: https://github.com/jonathanleongonzalez87/LeonRadio · Proyecto «LeonRadi
 - **Hora local** del Historial. Avance: 36 % (Tier C · Alfa).
 
 ## Pendiente (issues abiertos)
+- **Producción (A6a + A6b): en «hecho», falta verificar con datos reales (issue #46).** No hay base real en el PC de Producción; correr la verificación del plan (docs/planes/A6.md) y el script `tools/verificar_a6.py` donde esté el historial real de RRC, y al pasar ponerlos en «verificado».
 - Mejoras del motor/UI: #23 pisadores automáticos sobre la intro, #24 detectar marcas intro/outro y loudness.
 - F2–F5: #8 metadatos ISRC, #9 compromisos y tandas, #10 reportes, #17 gestor de addons.
 - F0.5: #14/#18 aislar addons en proceso aparte, #19 workspaces en el servidor, #20 pruebas de la UI.
