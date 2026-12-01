@@ -39,12 +39,13 @@ def pieza(host, **kw) -> int:
 
 
 def base(host):
-    """Franja Mañana 06–10, reloj de rock con 6 espacios y la parrilla lunes a viernes."""
+    """Semana «Parrilla 2026» (desde 01/12/2026), franja Mañana 06–10, reloj de rock con 6 espacios y la parrilla lunes a viernes."""
+    run(host, "semana.crear", nombre="Parrilla 2026", vigente_desde="2026-12-01")
     man = run(host, "daypart.crear", nombre="Mañana", desde="06:00", hasta="10:00")
     reloj = run(host, "reloj.crear", nombre="Reloj Rock Uno")
     for tipo, dur in (("musica", 210), ("jingle", 15), ("musica", 200), ("pisador", 10), ("tanda", 180), ("mencion", 20)):
         run(host, "slot.crear", reloj_id=reloj, tipo=tipo, duracion_obj_s=dur)
-    filas = run(host, "parrilla.crear", dias=[0, 1, 2, 3, 4], daypart_id=man, reloj_id=reloj, vigente_desde="2026-12-01")
+    filas = run(host, "parrilla.crear", dias=[0, 1, 2, 3, 4], daypart_id=man, reloj_id=reloj)
     return man, reloj, filas
 
 
@@ -98,7 +99,7 @@ def test_migracion8_que_falla_deja_v7(tmp_path, monkeypatch):
 
 def test_declaraciones_y_solo_agrega(host):
     for e in (entidades.DAYPART, entidades.RELOJ, entidades.RELOJ_ESPACIO, entidades.PARRILLA, entidades.CATEGORIA,
-              entidades.CATEGORIA_CRITERIO):
+              entidades.CATEGORIA_CRITERIO, entidades.SEMANA):
         assert entities.check_declaration(host.db, e) == [], e.name
     for f in PROG.glob("*.py"):
         assert not re.search(r"DROP TABLE|RENAME|DELETE FROM", f.read_text(encoding="utf-8")), f.name
@@ -122,7 +123,7 @@ def test_solo_programacion_escribe(host):
     for estacion in ("direccion", "al_aire", "produccion"):
         w = host.entities.writer(estacion)
         for name, valores in (("reloj", {"nombre": "X"}), ("daypart", {"nombre": "X"}), ("reloj_slot", {"tipo": "tanda"}),
-                              ("parrilla", {"dia_semana": 1}), ("categoria", {"nombre": "X"})):
+                              ("parrilla", {"dia_semana": 1}), ("categoria", {"nombre": "X"}), ("semana", {"nombre": "X"})):
             with pytest.raises(sdk.PermissionDenied):
                 w.create(name, valores, who="local")
         ctx = sdk.Context(host, estacion, frozenset({"entities.read"}))
@@ -133,12 +134,13 @@ DATOS = ["daypart.crear", "daypart.editar", "daypart.archivar", "daypart.restaur
          "reloj.archivar", "reloj.restaurar", "slot.crear", "slot.editar", "slot.archivar", "slot.restaurar", "slot.mover",
          "parrilla.crear", "parrilla.editar", "parrilla.archivar", "parrilla.restaurar", "categoria.crear",
          "categoria.editar", "categoria.archivar", "categoria.restaurar", "categoria.criterio_agregar",
-         "categoria.criterio_quitar", "parrilla.campo", "parrilla.guardar", "parrilla.criterio"]
-NORMAL = ["parrilla.ver", "parrilla.abrir", "parrilla.cerrar", "parrilla.archivados"]
+         "categoria.criterio_quitar", "parrilla.campo", "parrilla.guardar", "parrilla.criterio", "semana.crear", "semana.editar",
+         "semana.archivar", "semana.restaurar"]
+NORMAL = ["parrilla.ver", "parrilla.abrir", "parrilla.cerrar", "parrilla.archivados", "parrilla.semana"]
 
 
 def test_riesgo_de_comandos(host):
-    nuestros = [n for n in host.commands if n.split(".")[0] in ("daypart", "reloj", "slot", "parrilla", "categoria")]
+    nuestros = [n for n in host.commands if n.split(".")[0] in ("daypart", "reloj", "slot", "parrilla", "categoria", "semana")]
     assert sorted(nuestros) == sorted(DATOS + NORMAL)
     assert all(host.command_risk[n] == "datos" for n in DATOS)
     assert all(host.command_risk[n] == "normal" for n in NORMAL)
@@ -220,27 +222,24 @@ def test_resumen_reloj_es_aviso(host):
 def test_parrilla_crear_y_validaciones(host):
     man, reloj, filas = base(host)
     assert len(filas) == 5 and host.entities.list("parrilla")["total"] == 5
-    sab = run(host, "parrilla.crear", dias=[5], daypart_id=man, reloj_id=reloj, vigente_desde="2026-12-01", notas="x")
+    sab = run(host, "parrilla.crear", dias=[5], daypart_id=man, reloj_id=reloj, notas="x")
     assert len(sab) == 1
     prog = host.entities.writer("direccion").create("programa", {"nombre": "Programa Prueba"}, who="local")
-    assert run(host, "parrilla.crear", dias=[6], daypart_id=man, programa_id=prog, hora_desde="07:00", hora_hasta="09:00", vigente_desde="2026-12-01")
+    assert run(host, "parrilla.crear", dias=[6], daypart_id=man, programa_id=prog, hora_desde="07:00", hora_hasta="09:00")
     vacio = run(host, "reloj.crear", nombre="Reloj Vacío")
     otra = run(host, "daypart.crear", nombre="Tarde", desde="14:00", hasta="18:00")
-    ok = dict(daypart_id=otra, reloj_id=reloj, vigente_desde="2026-12-01")
-    assert err(host, "parrilla.crear", dias=[1], daypart_id=otra, reloj_id=reloj, programa_id=prog,
-               vigente_desde="2026-12-01") == "elige solo uno: reloj o programa"
-    assert err(host, "parrilla.crear", dias=[1], daypart_id=otra, vigente_desde="2026-12-01") == "elige un reloj o un programa"
+    ok = dict(daypart_id=otra, reloj_id=reloj)
+    assert err(host, "parrilla.crear", dias=[1], daypart_id=otra, reloj_id=reloj, programa_id=prog) == "elige solo uno: reloj o programa"
+    assert err(host, "parrilla.crear", dias=[1], daypart_id=otra) == "elige un reloj o un programa"
     for dias in ([], [1, 1], [7], [-1], [True], "1"):
         assert err(host, "parrilla.crear", dias=dias, **ok) == "elige los días"
-    assert err(host, "parrilla.crear", dias=[1], vigente_hasta="2026-11-30", **ok) == \
-        "«Vigente hasta» no puede ser anterior a «Vigente desde»"
-    for f in ("2026-13-01", "01/12/2026", "1999-01-01", "2101-01-01"):
-        assert "debe ser una fecha" in err(host, "parrilla.crear", dias=[1], **{**ok, "vigente_desde": f})
+    for k in ("vigente_desde", "vigente_hasta"):               # la vigencia ya no es de la asignación (A4c-1): es de la semana
+        assert err(host, "parrilla.crear", dias=[1], **{**ok, k: "2026-12-01"}) == f"«Asignación» no tiene el campo «{k}»"
     msg = err(host, "parrilla.crear", dias=[1], **{**ok, "reloj_id": vacio})
     assert msg.startswith("el reloj «") and msg.endswith("no tiene espacios: ábrelo en la pestaña «Relojes», agrégalos y vuelve")
     assert err(host, "parrilla.crear", dias=[1], **{**ok, "reloj_id": 999}) == "elige un reloj activo"
     assert err(host, "parrilla.crear", dias=[1], **{**ok, "daypart_id": 999}) == "elige una franja activa"
-    assert err(host, "parrilla.crear", dias=[1], daypart_id=otra, programa_id=999, vigente_desde="2026-12-01") == "elige un programa activo"
+    assert err(host, "parrilla.crear", dias=[1], daypart_id=otra, programa_id=999) == "elige un programa activo"
     assert host.entities.list("parrilla")["total"] == 7            # nada a medias
 
 
@@ -248,32 +247,37 @@ def test_crear_todo_o_nada(host):
     man, reloj, _ = base(host)
     n = host.entities.list("parrilla")["total"]
     # sábado libre pero lunes ocupado: la segunda fila choca y la primera se deshace
-    assert "ya hay «Mañana» el lunes" in err(host, "parrilla.crear", dias=[5, 0], daypart_id=man, reloj_id=reloj,
-                                              vigente_desde="2026-12-01")
+    assert "ya hay «Mañana» el lunes" in err(host, "parrilla.crear", dias=[5, 0], daypart_id=man, reloj_id=reloj)
     assert host.entities.list("parrilla")["total"] == n
 
 
 def test_solapes(host):
     man, reloj, filas = base(host)
     media = run(host, "daypart.crear", nombre="Media mañana", desde="09:00", hasta="12:00")
-    assert err(host, "parrilla.crear", dias=[0], daypart_id=media, reloj_id=reloj, vigente_desde="2026-12-15") == \
-        "ya hay «Mañana» el lunes en esas fechas: cambia las fechas o archiva la otra asignación"
-    run(host, "parrilla.editar", id=filas[0], vigente_hasta="2026-12-31")
-    assert run(host, "parrilla.crear", dias=[0], daypart_id=media, reloj_id=reloj, vigente_desde="2027-01-01")
+    assert err(host, "parrilla.crear", dias=[0], daypart_id=media, reloj_id=reloj) == \
+        "ya hay «Mañana» el lunes en esa semana: cambia la franja o archiva la otra asignación"
     # medianoche: lunes 22–02 choca con martes 01–03
     noche = run(host, "daypart.crear", nombre="Noche", desde="22:00", hasta="02:00")
     madru = run(host, "daypart.crear", nombre="Madrugada", desde="01:00", hasta="03:00")
-    run(host, "parrilla.crear", dias=[0], daypart_id=noche, reloj_id=reloj, vigente_desde="2026-12-01")
-    assert err(host, "parrilla.crear", dias=[1], daypart_id=madru, reloj_id=reloj, vigente_desde="2026-12-01") == \
-        "ya hay «Noche» el lunes en esas fechas: cambia las fechas o archiva la otra asignación"
-    assert run(host, "parrilla.crear", dias=[0], daypart_id=madru, reloj_id=reloj, vigente_desde="2026-12-01")   # lunes 01–03 no choca
+    run(host, "parrilla.crear", dias=[0], daypart_id=noche, reloj_id=reloj)
+    assert err(host, "parrilla.crear", dias=[1], daypart_id=madru, reloj_id=reloj) == \
+        "ya hay «Noche» el lunes en esa semana: cambia la franja o archiva la otra asignación"
+    assert run(host, "parrilla.crear", dias=[0], daypart_id=madru, reloj_id=reloj)   # lunes 01–03 no choca
     # domingo 22–02 se sigue en el lunes 00–02: choca con la Madrugada del lunes
-    assert err(host, "parrilla.crear", dias=[6], daypart_id=noche, reloj_id=reloj, vigente_desde="2026-12-01") ==         "ya hay «Madrugada» el lunes en esas fechas: cambia las fechas o archiva la otra asignación"
+    assert err(host, "parrilla.crear", dias=[6], daypart_id=noche, reloj_id=reloj) == \
+        "ya hay «Madrugada» el lunes en esa semana: cambia la franja o archiva la otra asignación"
     # editar la franja y restaurar aplican la misma regla
-    assert "ya hay" in err(host, "daypart.editar", id=media, desde="02:00")           # 02–12 pisa la Madrugada del lunes
+    run(host, "parrilla.crear", dias=[5], daypart_id=media, reloj_id=reloj)
+    run(host, "parrilla.crear", dias=[5], daypart_id=madru, reloj_id=reloj)
+    assert "ya hay" in err(host, "daypart.editar", id=media, desde="02:00")           # 02–12 pisa la Madrugada del sábado
     run(host, "parrilla.archivar", id=filas[1])
-    nueva = run(host, "parrilla.crear", dias=[1], daypart_id=media, reloj_id=reloj, vigente_desde="2026-12-01")
+    nueva = run(host, "parrilla.crear", dias=[1], daypart_id=media, reloj_id=reloj)
     assert "ya hay" in err(host, "parrilla.restaurar", id=filas[1]) and nueva
+    # los solapes son dentro de UNA semana: en otra semana (con otras fechas) la misma franja y día caben
+    run(host, "semana.editar", id=1, vigente_hasta="2026-12-31")
+    otra = run(host, "semana.crear", nombre="Parrilla 2027", vigente_desde="2027-01-01")
+    assert err(host, "parrilla.crear", dias=[0], daypart_id=media, reloj_id=reloj) == "elige la semana"   # ya hay dos
+    assert run(host, "parrilla.crear", dias=[0], daypart_id=man, reloj_id=reloj, semana_id=otra)
 
 
 def test_archivar_sin_borrar(host):
@@ -295,9 +299,9 @@ def test_archivar_sin_borrar(host):
     assert "franja está archivada" in err(host, "parrilla.restaurar", id=filas[0])
     prog = host.entities.writer("direccion").create("programa", {"nombre": "Programa Prueba"}, who="local")
     run(host, "daypart.restaurar", id=man)
-    fp = run(host, "parrilla.crear", dias=[6], daypart_id=man, programa_id=prog, hora_desde="07:00", hora_hasta="09:00", vigente_desde="2026-12-01")
+    fp = run(host, "parrilla.crear", dias=[6], daypart_id=man, programa_id=prog, hora_desde="07:00", hora_hasta="09:00")
     host.entities.writer("direccion").archive("programa", prog, who="local")       # Dirección puede archivar: no se bloquea
-    assert "programa" in err(host, "parrilla.crear", dias=[5], daypart_id=man, programa_id=prog, hora_desde="07:00", hora_hasta="09:00", vigente_desde="2026-12-01")
+    assert "programa" in err(host, "parrilla.crear", dias=[5], daypart_id=man, programa_id=prog, hora_desde="07:00", hora_hasta="09:00")
     run(host, "parrilla.archivar", id=fp[0])
     assert "programa está archivado" in err(host, "parrilla.restaurar", id=fp[0])
 
@@ -318,16 +322,20 @@ def test_celda_en(host):
     assert parrilla.celda_en(host, hora(2026, 12, 12, 8)) is None            # sábado
     utc = datetime(2026, 12, 7, 13, 15, tzinfo=timezone.utc)
     assert parrilla.celda_en(host, utc)["parrilla_id"] == c["parrilla_id"]
-    assert parrilla.celda_en(host, hora(2026, 11, 30, 8)) is None            # antes de la vigencia
-    run(host, "parrilla.editar", id=filas[0], vigente_hasta="2026-12-06")
-    assert parrilla.celda_en(host, hora(2026, 12, 7, 8)) is None             # vigencia vencida
+    assert parrilla.celda_en(host, hora(2026, 11, 30, 8)) is None            # antes de la vigencia de la semana
     run(host, "parrilla.archivar", id=filas[1])
     assert parrilla.celda_en(host, hora(2026, 12, 8, 8)) is None             # archivada
     noche = run(host, "daypart.crear", nombre="Noche", desde="22:00", hasta="02:00")
-    run(host, "parrilla.crear", dias=[0], daypart_id=noche, reloj_id=reloj, vigente_desde="2026-12-01")
+    run(host, "parrilla.crear", dias=[0], daypart_id=noche, reloj_id=reloj)
     for cuando in (hora(2026, 12, 7, 23), hora(2026, 12, 8, 1, 30)):
         assert parrilla.celda_en(host, cuando)["daypart"]["nombre"] == "Noche"
     assert parrilla.celda_en(host, hora(2026, 12, 8, 2)) is None
+    run(host, "semana.editar", id=1, vigente_hasta="2026-12-06")
+    assert parrilla.celda_en(host, hora(2026, 12, 7, 8)) is None             # vigencia vencida: la lleva la semana
+    run(host, "semana.editar", id=1, vigente_hasta=None)
+    assert parrilla.celda_en(host, hora(2026, 12, 7, 8))["semana_id"] == 1
+    run(host, "semana.archivar", id=1)
+    assert parrilla.celda_en(host, hora(2026, 12, 7, 8)) is None             # semana archivada: no suena nada de ella
 
 
 def test_celda_en_sin_zona(host, monkeypatch):
@@ -377,7 +385,7 @@ def test_panel_parrilla(host):
     run(host, "reloj.crear", nombre="Reloj Dos")
     run(host, "daypart.crear", nombre="Tarde", desde="14:00", hasta="18:00")
     prog = host.entities.writer("direccion").create("programa", {"nombre": "Programa Prueba"}, who="local")
-    run(host, "parrilla.crear", dias=[6], daypart_id=man, programa_id=prog, hora_desde="07:00", hora_hasta="09:00", vigente_desde="2026-12-01")
+    run(host, "parrilla.crear", dias=[6], daypart_id=man, programa_id=prog, hora_desde="07:00", hora_hasta="09:00")
     assert host.editors["programacion.parrilla"][0].station == "programacion"
     tree = host.draw_editor("programacion.parrilla")
     tabs = next(n for n in _walk(tree) if n["t"] == "tabs")
@@ -411,7 +419,7 @@ def test_panel_formularios_y_aviso(host):
     assert err(host, "parrilla.guardar").startswith("falta")
     assert host.state["parrilla.aviso"].startswith("No se guardó: falta")
     with pytest.raises(ValueError, match="no es un valor válido"):
-        run(host, "parrilla.campo", vigente_desde=["x"])
+        run(host, "parrilla.campo", notas=["x"])
     run(host, "parrilla.ver", entidad="daypart")
     run(host, "parrilla.campo", nombre="Tarde", desde="14:00", hasta="18:00")
     nuevo = run(host, "parrilla.guardar")
@@ -423,11 +431,11 @@ def test_panel_formularios_y_aviso(host):
     assert host.entities.get("daypart", nuevo)["hasta"] == "18:00"
     # asignación nueva desde el formulario, con textos de la pantalla
     run(host, "parrilla.ver", entidad="parrilla")
-    for k, v in (("dias", "Sábado"), ("daypart_id", "Mañana (06:00–10:00)"), ("reloj_id", "Reloj Rock Uno"),
-                 ("vigente_desde", "01/12/2026")):
+    for k, v in (("dias", "Sábado"), ("daypart_id", "Mañana (06:00–10:00)"), ("reloj_id", "Reloj Rock Uno")):
         run(host, "parrilla.campo", **{k: v})
     assert len(run(host, "parrilla.guardar")) == 1
     assert host.entities.list("parrilla", where={"dia_semana": 5})["total"] == 1
+    assert host.entities.list("parrilla", where={"dia_semana": 5})["items"][0]["semana_id"] == 1          # la semana elegida
 
 
 def test_importar_en_cualquier_orden():
@@ -454,22 +462,25 @@ def test_tope_de_texto_en_el_formulario(host):
     run(host, "parrilla.campo", notas="x" * 2000)
 
 
-def test_vista_semanal_respeta_la_vigencia(host):
-    man, reloj, filas = base(host)             # lunes a viernes desde 2026-12-01
+def test_vista_semanal_muestra_la_semana_elegida(host):
+    man, reloj, filas = base(host)             # «Parrilla 2026»: lunes a viernes, desde 2026-12-01
+    run(host, "semana.editar", id=1, vigente_hasta="2026-12-31")
+    otra = run(host, "semana.crear", nombre="Parrilla 2027", vigente_desde="2027-01-01")
+    run(host, "parrilla.crear", dias=[5], daypart_id=man, reloj_id=reloj, semana_id=otra)
     nodo = lambda: next(n for n in _tab(host.draw_editor("programacion.parrilla"), "Semana")  # noqa: E731
                         if n["t"] == "custom")["props"]["bloques"]
-    avisos = lambda: [n["text"] for n in _tab(host.draw_editor("programacion.parrilla"), "Semana") if n["t"] == "label"]  # noqa: E731
-    for f in filas:
-        run(host, "parrilla.editar", id=f, vigente_desde="2099-01-01")           # por empezar
-    assert nodo() == []
-    assert any("5 asignaciones vencidas o por empezar no aparecen en el horario" in t for t in avisos())
-    for f in filas:
-        run(host, "parrilla.editar", id=f, vigente_desde="2000-01-01", vigente_hasta="2000-01-02")      # vencida
-    assert nodo() == []
-    run(host, "parrilla.editar", id=filas[0], vigente_desde="2000-01-01", vigente_hasta=None)
-    assert [b["dia"] for b in nodo()] == [0]                                      # la lista de abajo sí muestra las 5
-    lista = next(n for n in _tab(host.draw_editor("programacion.parrilla"), "Semana") if n["t"] == "table")
-    assert len(lista["rows"]) == 5
+    lista = lambda: next(n for n in _tab(host.draw_editor("programacion.parrilla"), "Semana") if n["t"] == "table")  # noqa: E731
+    run(host, "parrilla.semana", id=1)
+    assert sorted(b["dia"] for b in nodo()) == [0, 1, 2, 3, 4] and len(lista()["rows"]) == 5
+    assert "Vigencia" not in lista()["columns"]                                   # la vigencia es de la semana
+    run(host, "parrilla.semana", semana="parrilla 2027")                          # el desplegable manda el nombre
+    assert [b["dia"] for b in nodo()] == [5] and len(lista()["rows"]) == 1
+    textos = [n["text"] for n in _tab(host.draw_editor("programacion.parrilla"), "Semana") if n["t"] == "label"]
+    assert any("Vigente desde el 01/01/2027, sin fecha final: hoy no está vigente" in t for t in textos)
+    assert err(host, "parrilla.semana", semana="No existe") == "elige una semana de la lista"
+    run(host, "semana.archivar", id=otra)                                         # la elegida se archivó: vuelve a una activa
+    assert sorted(b["dia"] for b in nodo()) == [0, 1, 2, 3, 4]
+    assert "Semana «Parrilla 2027» archivada. Deja de aplicar 1 asignación." in host.state["parrilla.listo"]
 
 
 def test_precheck_de_archivar_en_el_panel(host):
@@ -499,21 +510,33 @@ def test_precheck_de_archivar_en_el_panel(host):
 
 def test_primera_vez_y_vigente_desde_precargada(host):
     textos = lambda: [n.get("text") for n in _tab(host.draw_editor("programacion.parrilla"), "Semana") if n["t"] == "label"]  # noqa: E731
+    botones = lambda: [n["label"] for n in _tab(host.draw_editor("programacion.parrilla"), "Semana") if n["t"] == "button"]  # noqa: E731
+    assert any(t.startswith("Aún no hay semanas") for t in textos()) and "Nueva semana" in botones()
+    assert "crea primero una semana" in err(host, "parrilla.ver", entidad="parrilla")
+    run(host, "parrilla.ver", entidad="semana")                                   # «Vigente desde» arranca con hoy
+    form = next(n for n in _tab(host.draw_editor("programacion.parrilla"), "Semana") if n["t"] == "form")
+    campos = {f["key"]: f for f in form["fields"]}
+    assert campos["vigente_desde"]["label"] == "Vigente desde" and re.fullmatch(r"\d\d/\d\d/\d{4}", campos["vigente_desde"]["value"])
+    assert campos["vigente_hasta"]["label"] == "Vigente hasta (opcional)"
+    run(host, "parrilla.campo", nombre="Parrilla 2026")
+    run(host, "parrilla.campo", vigente_hasta="31/12/2026")
+    run(host, "parrilla.guardar")
+    assert host.state["parrilla.listo"] == "Semana «Parrilla 2026» creada."
+    sem = host.entities.list("semana")["items"][0]
+    assert sem["vigente_hasta"] == "2026-12-31" and host.state["parrilla.semana"] == sem["id"]
     assert any(t.startswith("Antes de armar la semana necesitas una franja") for t in textos())
     man = run(host, "daypart.crear", nombre="Mañana", desde="06:00", hasta="10:00")
     assert "Te falta un reloj con espacios: créalo en la pestaña «Relojes»." in textos()
     prog = host.entities.writer("direccion").create("programa", {"nombre": "Programa Prueba"}, who="local")
     host.entities.writer("direccion").archive("programa", prog, who="local")            # archivado: no cuenta
-    botones = lambda: [n["label"] for n in _tab(host.draw_editor("programacion.parrilla"), "Semana") if n["t"] == "button"]  # noqa: E731
     assert "Nueva asignación" not in botones()
     reloj = run(host, "reloj.crear", nombre="Reloj Rock Uno")
     run(host, "slot.crear", reloj_id=reloj, tipo="tanda", duracion_obj_s=60)
     assert "Nueva asignación" in botones()
     run(host, "parrilla.ver", entidad="parrilla")
     form = next(n for n in _tab(host.draw_editor("programacion.parrilla"), "Semana") if n["t"] == "form")
-    campos = {f["key"]: f for f in form["fields"]}
-    assert campos["vigente_desde"]["label"] == "Vigente desde" and re.fullmatch(r"\d\d/\d\d/\d{4}", campos["vigente_desde"]["value"])
-    assert campos["vigente_hasta"]["label"] == "Vigente hasta (opcional)"
+    assert "vigente_desde" not in {f["key"] for f in form["fields"]}              # la asignación hereda la vigencia de la semana
+    assert man
 
 
 # --- enmienda 2: programas con su horario dentro de una franja -----------------------------------------------------------------
@@ -553,11 +576,12 @@ def test_migracion9_conserva_las_filas_base(tmp_path, monkeypatch):
 
 @pytest.fixture
 def manana(host):
-    """Mañana 06–12 con reloj base de lunes a viernes (desde 2026-12-01) y dos programas inventados."""
+    """Semana «Parrilla 2026», Mañana 06–12 con reloj base de lunes a viernes y dos programas inventados."""
+    run(host, "semana.crear", nombre="Parrilla 2026", vigente_desde="2026-12-01")
     man = run(host, "daypart.crear", nombre="Mañana Semana", desde="06:00", hasta="12:00")
     reloj = run(host, "reloj.crear", nombre="Reloj Rock Uno")
     run(host, "slot.crear", reloj_id=reloj, tipo="musica", duracion_obj_s="3:30")
-    base_ = run(host, "parrilla.crear", dias=[0, 1, 2, 3, 4], daypart_id=man, reloj_id=reloj, vigente_desde="2026-12-01")
+    base_ = run(host, "parrilla.crear", dias=[0, 1, 2, 3, 4], daypart_id=man, reloj_id=reloj)
     w = host.entities.writer("direccion")
     return man, reloj, base_, w.create("programa", {"nombre": "El Jolgorio"}, who="local"), \
         w.create("programa", {"nombre": "La Escuela del Rock"}, who="local")
@@ -566,8 +590,7 @@ def manana(host):
 def test_programa_anidado_en_la_franja(host, manana):
     man, reloj, base_, jolgorio, escuela = manana
     n = host.entities.list("parrilla")["total"]
-    ids = run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=jolgorio, hora_desde="10:00", hora_hasta="12:00",
-              vigente_desde="2026-12-01")                                      # anidar en una franja con base no es solape
+    ids = run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=jolgorio, hora_desde="10:00", hora_hasta="12:00")                                      # anidar en una franja con base no es solape
     assert len(ids) == 1 and host.entities.list("parrilla")["total"] == n + 1
     fila = host.entities.get("parrilla", ids[0])
     assert (fila["reloj_id"], fila["hora_desde"], fila["hora_hasta"]) == (None, "10:00", "12:00")
@@ -575,7 +598,7 @@ def test_programa_anidado_en_la_franja(host, manana):
 
 def test_programa_validaciones_de_horas(host, manana):
     man, reloj, base_, jolgorio, escuela = manana
-    ok = dict(dias=[0], daypart_id=man, programa_id=jolgorio, vigente_desde="2026-12-01")
+    ok = dict(dias=[0], daypart_id=man, programa_id=jolgorio)
     assert "necesita «Desde (hora)» y «Hasta (hora)»" in err(host, "parrilla.crear", **ok)
     assert "necesita" in err(host, "parrilla.crear", hora_desde="10:00", **ok)
     for desde, hasta in (("05:00", "07:00"), ("11:00", "13:00"), ("06:00", "13:00")):
@@ -587,34 +610,33 @@ def test_programa_validaciones_de_horas(host, manana):
     assert run(host, "parrilla.crear", hora_desde="06:00", hora_hasta="12:00", **ok)         # toda la franja sí cabe
     # la fila base no acepta horas
     assert "las horas son solo para programas" in err(host, "parrilla.crear", dias=[5], daypart_id=man, reloj_id=reloj,
-                                                       hora_desde="07:00", hora_hasta="08:00", vigente_desde="2026-12-01")
+                                                       hora_desde="07:00", hora_hasta="08:00")
     assert "elige solo uno" in err(host, "parrilla.crear", dias=[5], daypart_id=man, reloj_id=reloj, programa_id=jolgorio,
-                                   hora_desde="07:00", hora_hasta="08:00", vigente_desde="2026-12-01")
+                                   hora_desde="07:00", hora_hasta="08:00")
 
 
 def test_programa_en_franja_que_cruza_la_medianoche(host, manana):
     man, reloj, base_, jolgorio, escuela = manana
     noche = run(host, "daypart.crear", nombre="Noche Semana", desde="19:00", hasta="00:00")
-    assert run(host, "parrilla.crear", dias=[0], daypart_id=noche, programa_id=jolgorio, hora_desde="22:00", hora_hasta="00:00",
-               vigente_desde="2026-12-01")
+    assert run(host, "parrilla.crear", dias=[0], daypart_id=noche, programa_id=jolgorio, hora_desde="22:00", hora_hasta="00:00")
     mad = run(host, "daypart.crear", nombre="Madrugada Semana", desde="22:00", hasta="02:00")     # cruza de verdad
-    assert run(host, "parrilla.crear", dias=[1], daypart_id=mad, programa_id=escuela, hora_desde="00:00", hora_hasta="02:00",
-               vigente_desde="2026-12-01")
+    assert run(host, "parrilla.crear", dias=[1], daypart_id=mad, programa_id=escuela, hora_desde="00:00", hora_hasta="02:00")
     assert "debe quedar dentro" in err(host, "parrilla.crear", dias=[2], daypart_id=mad, programa_id=escuela,
-                                       hora_desde="01:00", hora_hasta="03:00", vigente_desde="2026-12-01")
+                                       hora_desde="01:00", hora_hasta="03:00")
     assert celda(host, 2026, 12, 9, 1)["programa_id"] == escuela and celda(host, 2026, 12, 9, 1)["inicio_hora"].hour == 0
 
 
 def test_solape_programa_con_programa(host, manana):
     man, reloj, base_, jolgorio, escuela = manana
-    run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=jolgorio, hora_desde="10:00", hora_hasta="12:00",
-        vigente_desde="2026-12-01", vigente_hasta="2026-12-31")
-    nuevo = dict(dias=[0], daypart_id=man, programa_id=escuela, vigente_desde="2026-12-15")
+    run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=jolgorio, hora_desde="10:00", hora_hasta="12:00")
+    nuevo = dict(dias=[0], daypart_id=man, programa_id=escuela)
     assert err(host, "parrilla.crear", hora_desde="11:00", hora_hasta="12:00", **nuevo) == (
-        "«El Jolgorio» ya suena el lunes de 10:00 a 12:00 en esas fechas: cambia las horas o las fechas, o archiva la otra asignación")
+        "«El Jolgorio» ya suena el lunes de 10:00 a 12:00 en esa semana: cambia las horas, o archiva la otra asignación")
     assert run(host, "parrilla.crear", hora_desde="08:00", hora_hasta="10:00", **nuevo)                  # contiguo: no choca
-    assert run(host, "parrilla.crear", hora_desde="11:00", hora_hasta="12:00", **{**nuevo, "vigente_desde": "2027-01-01"})
-    base_dup = err(host, "parrilla.crear", dias=[0], daypart_id=man, reloj_id=reloj, vigente_desde="2026-12-15")
+    run(host, "semana.editar", id=1, vigente_hasta="2026-12-31")                                          # otra semana: no choca
+    otra = run(host, "semana.crear", nombre="Parrilla 2027", vigente_desde="2027-01-01")
+    assert run(host, "parrilla.crear", hora_desde="11:00", hora_hasta="12:00", semana_id=otra, **nuevo)
+    base_dup = err(host, "parrilla.crear", dias=[0], daypart_id=man, reloj_id=reloj, semana_id=1)
     assert "ya hay «Mañana Semana» el lunes" in base_dup                       # base con base sigue chocando
     prog_id = host.entities.list("parrilla", where={"programa_id": escuela})["items"][0]["id"]
     assert "ya suena" in err(host, "parrilla.editar", id=prog_id, hora_desde="09:00", hora_hasta="11:00")
@@ -622,8 +644,7 @@ def test_solape_programa_con_programa(host, manana):
 
 def test_editar_la_franja_revisa_los_programas(host, manana):
     man, reloj, base_, jolgorio, escuela = manana
-    run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=jolgorio, hora_desde="10:00", hora_hasta="12:00",
-        vigente_desde="2026-12-01")
+    run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=jolgorio, hora_desde="10:00", hora_hasta="12:00")
     assert "debe quedar dentro" in err(host, "daypart.editar", id=man, hasta="11:00")
     assert host.entities.get("daypart", man)["hasta"] == "12:00"
 
@@ -634,9 +655,8 @@ def celda(host, y, m, d, h, mi=0):
 
 def test_celda_en_con_programas(host, manana):
     man, reloj, base_, jolgorio, escuela = manana
-    run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=jolgorio, hora_desde="10:00", hora_hasta="12:00",
-        vigente_desde="2026-12-01")
-    sab = run(host, "parrilla.crear", dias=[5], daypart_id=man, reloj_id=reloj, vigente_desde="2026-12-01")
+    run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=jolgorio, hora_desde="10:00", hora_hasta="12:00")
+    sab = run(host, "parrilla.crear", dias=[5], daypart_id=man, reloj_id=reloj)
     c = celda(host, 2026, 12, 7, 10, 30)                                     # lunes: gana el programa
     assert (c["programa_id"], c["reloj_id"]) == (jolgorio, None)
     assert (c["inicio_hora"].strftime("%H:%M"), c["fin_hora"].strftime("%H:%M")) == ("10:00", "12:00")
@@ -646,15 +666,14 @@ def test_celda_en_con_programas(host, manana):
     c = celda(host, 2026, 12, 12, 10, 30)                                    # sábado: base, sin programa
     assert (c["programa_id"], c["reloj_id"], c["parrilla_id"]) == (None, reloj, sab[0])
     run(host, "parrilla.crear", dias=[0], daypart_id=run(host, "daypart.crear", nombre="Tarde Semana", desde="12:00", hasta="19:00"),
-        programa_id=escuela, hora_desde="12:00", hora_hasta="14:00", vigente_desde="2026-12-01")
+        programa_id=escuela, hora_desde="12:00", hora_hasta="14:00")
     assert celda(host, 2026, 12, 7, 12)["programa_id"] == escuela            # sin base en la tarde: solo el programa
     assert celda(host, 2026, 12, 7, 15) is None
 
 
 def test_panel_celda_mixta_y_formulario_de_programa(host, manana):
     man, reloj, base_, jolgorio, escuela = manana
-    run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=jolgorio, hora_desde="10:00", hora_hasta="12:00",
-        vigente_desde="2026-12-01")
+    run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=jolgorio, hora_desde="10:00", hora_hasta="12:00")
     nodo = next(n for n in _tab(host.draw_editor("programacion.parrilla"), "Semana") if n["t"] == "custom")
     lunes = [(b["tipo"], b["titulo"], b["desde_min"], b["hasta_min"]) for b in nodo["props"]["bloques"] if b["dia"] == 0]
     assert lunes == [("reloj", "Reloj Rock Uno", 360, 720), ("programa", "El Jolgorio", 600, 720)]
@@ -672,7 +691,7 @@ def test_panel_celda_mixta_y_formulario_de_programa(host, manana):
     assert c["hora_desde"]["label"] == "Desde (hora)" and c["hora_hasta"]["label"] == "Hasta (hora)" and "reloj_id" not in c
     assert host.state["parrilla.sel"]["borrador"]["reloj_id"] == ""
     for k, v in (("dias", "Martes"), ("daypart_id", "Mañana Semana (06:00–12:00)"), ("hora_desde", "08:00"),
-                 ("hora_hasta", "09:00"), ("vigente_desde", "01/12/2026")):
+                 ("hora_hasta", "09:00")):
         run(host, "parrilla.campo", **{k: v})
     nuevo = run(host, "parrilla.guardar")
     assert host.entities.get("parrilla", nuevo[0])["programa_id"] == escuela
@@ -687,7 +706,7 @@ def test_panel_celda_mixta_y_formulario_de_programa(host, manana):
 # --- vista semanal (bloques) --------------------------------------------------------------------------------------------------
 def fila_p(id, dia, dp, **kw):
     return {"id": id, "archived": 0, "dia_semana": dia, "daypart_id": dp, "reloj_id": None, "programa_id": None,
-            "hora_desde": None, "hora_hasta": None, "vigente_desde": "2026-01-01", "vigente_hasta": None, **kw}
+            "hora_desde": None, "hora_hasta": None, "semana_id": 1, **kw}
 
 
 DPS = {1: {"nombre": "Mañana Semana", "desde": "06:00", "hasta": "12:00"},
@@ -701,7 +720,7 @@ PROGS = {5: {"nombre": "El Jolgorio", "formato": "Rock de fiesta", "archived": 0
 def test_bloques_base_y_programas_anidados():
     filas = [fila_p(1, 0, 1, reloj_id=7), fila_p(2, 0, 1, programa_id=5, hora_desde="10:00", hora_hasta="12:00"),
              ]
-    b = parrilla.bloques_semana(filas, DPS, RELOJES, PROGS, "2026-12-07")
+    b = parrilla.bloques_semana(filas, DPS, RELOJES, PROGS)
     assert [(x["tipo"], x["dia"], x["desde_min"], x["hasta_min"], x["titulo"], x["detalle"], x["franja"]) for x in b] == [
         ("reloj", 0, 360, 720, "Reloj Rock Uno", "", "Mañana Semana"),
         ("programa", 0, 600, 720, "El Jolgorio", "Rock de fiesta", "Mañana Semana")]
@@ -709,36 +728,31 @@ def test_bloques_base_y_programas_anidados():
 
 
 def test_bloque_de_franja_hasta_medianoche_llega_a_24h():
-    b = parrilla.bloques_semana([fila_p(1, 4, 2, reloj_id=7)], DPS, RELOJES, PROGS, "2026-12-07")
+    b = parrilla.bloques_semana([fila_p(1, 4, 2, reloj_id=7)], DPS, RELOJES, PROGS)
     assert [(x["dia"], x["desde_min"], x["hasta_min"]) for x in b] == [(4, 1140, 1440)]
-    b = parrilla.bloques_semana([fila_p(1, 4, 2, programa_id=5, hora_desde="22:00", hora_hasta="00:00")], DPS, RELOJES, PROGS,
-                                "2026-12-07")
+    b = parrilla.bloques_semana([fila_p(1, 4, 2, programa_id=5, hora_desde="22:00", hora_hasta="00:00")], DPS, RELOJES, PROGS)
     assert [(x["dia"], x["desde_min"], x["hasta_min"]) for x in b] == [(4, 1320, 1440)]
 
 
 def test_bloque_que_cruza_la_medianoche_se_parte():
-    b = parrilla.bloques_semana([fila_p(1, 6, 3, reloj_id=7)], DPS, RELOJES, PROGS, "2026-12-07")      # domingo → lunes
+    b = parrilla.bloques_semana([fila_p(1, 6, 3, reloj_id=7)], DPS, RELOJES, PROGS)      # domingo → lunes
     assert sorted((x["dia"], x["desde_min"], x["hasta_min"]) for x in b) == [(0, 0, 120), (6, 1320, 1440)]
-    b = parrilla.bloques_semana([fila_p(1, 1, 3, programa_id=6, hora_desde="23:00", hora_hasta="02:00")], DPS, RELOJES, PROGS,
-                                "2026-12-07")
+    b = parrilla.bloques_semana([fila_p(1, 1, 3, programa_id=6, hora_desde="23:00", hora_hasta="02:00")], DPS, RELOJES, PROGS)
     assert sorted((x["dia"], x["desde_min"], x["hasta_min"]) for x in b) == [(1, 1380, 1440), (2, 0, 120)]
-    b = parrilla.bloques_semana([fila_p(1, 1, 3, programa_id=6, hora_desde="00:00", hora_hasta="02:00")], DPS, RELOJES, PROGS,
-                                "2026-12-07")
+    b = parrilla.bloques_semana([fila_p(1, 1, 3, programa_id=6, hora_desde="00:00", hora_hasta="02:00")], DPS, RELOJES, PROGS)
     assert [(x["dia"], x["desde_min"], x["hasta_min"]) for x in b] == [(2, 0, 120)]       # empieza ya en el día siguiente
 
 
-def test_bloques_excluyen_vencidas_futuras_y_archivadas():
-    filas = [fila_p(1, 0, 1, reloj_id=7, vigente_hasta="2026-12-06"), fila_p(2, 1, 1, reloj_id=7, vigente_desde="2026-12-08"),
-             fila_p(3, 2, 1, reloj_id=7, archived=1), fila_p(4, 3, 1, reloj_id=7, vigente_hasta="2026-12-07"),
-             fila_p(5, 4, 1, reloj_id=7), fila_p(6, 4, 1, reloj_id=7, vigente_desde="2026-06-01")]
-    b = parrilla.bloques_semana(filas, DPS, RELOJES, PROGS, "2026-12-07")
-    assert sorted((x["dia"], x["parrilla_id"]) for x in b) == [(3, 4), (4, 6)]       # el borde cuenta; entre dos bases gana la más reciente
+def test_bloques_excluyen_archivadas_y_dejan_una_base_por_franja_y_dia():
+    filas = [fila_p(1, 0, 1, reloj_id=7), fila_p(3, 2, 1, reloj_id=7, archived=1), fila_p(4, 3, 1, reloj_id=7),
+             fila_p(5, 4, 1, reloj_id=7), fila_p(6, 4, 1, reloj_id=7)]
+    b = parrilla.bloques_semana(filas, DPS, RELOJES, PROGS)
+    assert sorted((x["dia"], x["parrilla_id"]) for x in b) == [(0, 1), (3, 4), (4, 6)]      # la vigencia ya no se mira aquí
 
 
 def test_bloque_de_programa_archivado():
     progs = {5: {**PROGS[5], "archived": 1}}
-    b = parrilla.bloques_semana([fila_p(1, 0, 1, programa_id=5, hora_desde="10:00", hora_hasta="11:00")], DPS, RELOJES, progs,
-                                "2026-12-07")
+    b = parrilla.bloques_semana([fila_p(1, 0, 1, programa_id=5, hora_desde="10:00", hora_hasta="11:00")], DPS, RELOJES, progs)
     assert (b[0]["titulo"], b[0]["detalle"]) == ("Programa archivado", "")
 
 
@@ -831,8 +845,7 @@ def test_reloj_al_aire_con_minuto(host):
     utc = datetime(2026, 12, 7, 13, 5, tzinfo=timezone.utc)                                  # 08:05 en Bogotá
     assert parrilla.reloj_al_aire(host, reloj, utc)["minuto"] == 5
     prog = host.entities.writer("direccion").create("programa", {"nombre": "Programa Prueba"}, who="local")
-    run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=prog, hora_desde="08:00", hora_hasta="09:00",
-        vigente_desde="2026-12-01")
+    run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=prog, hora_desde="08:00", hora_hasta="09:00")
     assert parrilla.reloj_al_aire(host, reloj, datetime(2026, 12, 7, 8, 23)) is None        # cubre un programa: el reloj no suena
     assert parrilla.reloj_al_aire(host, reloj, datetime(2026, 12, 7, 9, 23))["minuto"] == 23
 

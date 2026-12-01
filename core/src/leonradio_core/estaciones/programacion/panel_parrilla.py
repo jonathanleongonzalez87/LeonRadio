@@ -1,4 +1,4 @@
-"""Panel «Parrilla» de Programación (A4a): semana, relojes, franjas y categorías de música."""
+"""Panel «Parrilla» de Programación (A4a, A4c-1): semanas, relojes, franjas y categorías de música."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from . import parrilla as P
 
 PESTANAS = (("semana", "Semana"), ("reloj", "Relojes"), ("daypart", "Franjas"), ("categoria", "Categorías"))
 NUEVO = {"daypart": "Nueva franja", "reloj": "Nuevo reloj", "slot": "Nuevo espacio", "parrilla": "Nueva asignación",
-         "categoria": "Nueva categoría"}
+         "categoria": "Nueva categoría", "semana": "Nueva semana"}
 SIN_ARCHIVADOS = {"daypart": "No hay franjas archivadas.", "reloj": "No hay relojes archivados.",
                   "categoria": "No hay categorías archivadas.", "parrilla": "No hay asignaciones archivadas."}
 DIAS_CORTOS = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
@@ -26,8 +26,8 @@ def _mmss(s: int) -> str:
 def _leer(ctx: sdk.Context) -> dict:
     ents = ctx.entities
     d = {e: P.todas(ents, e, include_archived=True)
-         for e in ("daypart", "reloj", "reloj_slot", "parrilla", "categoria", "categoria_criterio", "programa")}
-    d["por_id"] = {e: {r["id"]: r for r in d[e]} for e in ("daypart", "reloj", "categoria", "programa")}
+         for e in ("semana", "daypart", "reloj", "reloj_slot", "parrilla", "categoria", "categoria_criterio", "programa")}
+    d["por_id"] = {e: {r["id"]: r for r in d[e]} for e in ("semana", "daypart", "reloj", "categoria", "programa")}
     return d
 
 
@@ -69,7 +69,7 @@ class ParrillaPanel(sdk.Editor):
     @staticmethod
     def _avisos(ui: UI, ctx: sdk.Context, clave: str) -> None:
         st = ctx.state
-        propias = {"semana": ("parrilla",), "reloj": ("reloj", "slot"), "daypart": ("daypart",),
+        propias = {"semana": ("parrilla", "semana"), "reloj": ("reloj", "slot"), "daypart": ("daypart",),
                    "categoria": ("categoria",)}[clave]
         if st.get("parrilla.aviso_de") in (*propias, None):
             if st.get("parrilla.aviso"):
@@ -111,6 +111,9 @@ class ParrillaPanel(sdk.Editor):
         valores = ({k: x if isinstance(x, str) else "" for k, x in borrador.items()} if borrador is not None
                    else self._valores(d, e, fila))
         ui.form("parrilla.campo", getattr(self, f"_campos_{e}")(d, valores))
+        if e == "semana":
+            ui.label("Dos semanas no pueden estar vigentes a la vez: si una termina el 31/12, la siguiente empieza el 01/01.",
+                     "muted")
         if e == "parrilla" and (borrador is not None or (fila and fila["programa_id"] is not None)):
             ui.label("¿No está el programa? Créalo en Dirección ▸ Programas.", "muted")
         if e == "categoria" and fila is not None:
@@ -139,7 +142,12 @@ class ParrillaPanel(sdk.Editor):
             ui.label(f"¿Archivar {self._nombre_espacio(ctx, fila)}?", "title")
         else:
             ui.label(f"¿Archivar {self._titulo(e, fila)}?", "title")
-        ui.label("Dejará de aparecer en las listas. No se borra nada: puedes restaurarlo desde «Archivados».")
+        if e == "semana":
+            n = P.asignaciones_de(ctx.entities, fila["id"])
+            ui.label(f"Dejará de sonar lo que tiene ({n} asignaci{'ón' if n == 1 else 'ones'}). No se borra nada: puedes "
+                     f"restaurarla desde «Semanas archivadas».")
+        else:
+            ui.label("Dejará de aparecer en las listas. No se borra nada: puedes restaurarlo desde «Archivados».")
         with ui.row():
             ui.button("Archivar", f"{e}.archivar", {"id": fila["id"]})
             ui.button("Cancelar", "parrilla.cerrar")
@@ -169,13 +177,26 @@ class ParrillaPanel(sdk.Editor):
         return f"{r['hora_desde']}–{r['hora_hasta']}" if r["programa_id"] is not None and r["hora_desde"] else "Toda la franja"
 
     def _pestana_semana(self, ui: UI, ctx: sdk.Context, d: dict) -> None:
+        tz = P.zona(ctx.config)
+        activas = sorted((x for x in d["semana"] if not x["archived"]), key=lambda x: (x["vigente_desde"], x["id"]),
+                         reverse=True)
+        sem = P.semana_elegida(ctx.entities, ctx.state, tz)
+        archivadas = [x for x in d["semana"] if x["archived"]]
+        self._selector_semana(ui, ctx, d, sem, activas)
+        self._formulario(ui, ctx, d, "semana")
+        if sem is None:
+            ui.label("Aún no hay semanas. Crea la primera con «Nueva semana»: una semana es la plantilla de la parrilla, "
+                     "con su nombre y las fechas en que vale.", "muted")
+            self._semanas_archivadas(ui, archivadas)
+            return
         dayparts = sorted((x for x in d["daypart"] if not x["archived"]), key=lambda x: (x["desde"], x["id"]))
         con_espacios = {s["reloj_id"] for s in d["reloj_slot"] if not s["archived"]}
         hay_reloj = any(not x["archived"] and x["id"] in con_espacios for x in d["reloj"])
         hay_programa = any(not x["archived"] for x in d["programa"])
         archivados = self._botones(ui, ctx, "parrilla", nuevo=bool(dayparts and (hay_reloj or hay_programa)))
         self._formulario(ui, ctx, d, "parrilla")
-        filas = [r for r in d["parrilla"] if bool(r["archived"]) == archivados]
+        propias = [r for r in d["parrilla"] if r["semana_id"] == sem["id"]]
+        filas = [r for r in propias if bool(r["archived"]) == archivados]
         if not archivados:
             if not dayparts and not (hay_reloj or hay_programa):
                 ui.label("Antes de armar la semana necesitas una franja (pestaña «Franjas») y un reloj con espacios "
@@ -188,25 +209,51 @@ class ParrillaPanel(sdk.Editor):
             if actual:
                 fila_ahora = next(r for r in d["parrilla"] if r["id"] == actual["parrilla_id"])
                 ui.label(f"Ahora: {actual['daypart']['nombre']} · {self._que(d, fila_ahora)}", "ok")
-            hoy_iso = d["ahora"].date().isoformat()
-            ui.custom("semana", bloques=P.bloques_semana(d["parrilla"], d["por_id"]["daypart"], d["por_id"]["reloj"],
-                                                          d["por_id"]["programa"], hoy_iso),
+            ui.custom("semana", bloques=P.bloques_semana(propias, d["por_id"]["daypart"], d["por_id"]["reloj"],
+                                                          d["por_id"]["programa"]),
                       ahora={"dia": d["ahora"].weekday(), "min": d["ahora"].hour * 60 + d["ahora"].minute},
                       command="parrilla.ver")
-            fuera = sum(1 for r in filas if not P.vigente_en(r, hoy_iso))
-            if fuera:
-                ui.label(f"{fuera} asignaci{'ón vencida o por empezar no aparece' if fuera == 1 else 'ones vencidas o por empezar no aparecen'}"
-                         f" en el horario; está{'' if fuera == 1 else 'n'} en la lista de abajo.", "muted")
         if not filas:
-            ui.label(SIN_ARCHIVADOS["parrilla"] if archivados else "Aún no hay asignaciones.",
-                     "muted")
+            ui.label(SIN_ARCHIVADOS["parrilla"] if archivados else "Esta semana aún no tiene asignaciones.", "muted")
+        else:
+            filas.sort(key=lambda r: (r["dia_semana"], d["por_id"]["daypart"][r["daypart_id"]]["desde"], r["id"]))
+            ui.table(["Día", "Franja", "Qué suena", "Horas", "Acciones"],
+                     [[P.DIAS[r["dia_semana"]].capitalize(), d["por_id"]["daypart"][r["daypart_id"]]["nombre"],
+                       self._que(d, r), self._horas(r), self._acciones("parrilla", r, archivados)] for r in filas],
+                     narrow_hide=[3])
+            ui.label(f"{len(filas)} asignaci{'ón' if len(filas) == 1 else 'ones'}", "muted")
+        self._semanas_archivadas(ui, archivadas)
+
+    def _selector_semana(self, ui: UI, ctx: sdk.Context, d: dict, sem: dict | None, activas: list[dict]) -> None:
+        with ui.row():
+            if activas and sem is not None:
+                ui.form("parrilla.semana", [_select("semana", "Semana", sem["nombre"], [x["nombre"] for x in activas])])
+            ui.button(NUEVO["semana"], "parrilla.ver", {"entidad": "semana"})
+            if sem is not None:
+                ui.button("Editar", "parrilla.ver", {"entidad": "semana", "id": sem["id"]}, size="sm")
+                ui.button("Archivar", "parrilla.ver", {"entidad": "semana", "id": sem["id"], "archivar": True}, size="sm")
+        if sem is None:
             return
-        filas.sort(key=lambda r: (r["dia_semana"], d["por_id"]["daypart"][r["daypart_id"]]["desde"], r["id"]))
-        ui.table(["Día", "Franja", "Qué suena", "Horas", "Vigencia", "Acciones"],
-                 [[P.DIAS[r["dia_semana"]].capitalize(), d["por_id"]["daypart"][r["daypart_id"]]["nombre"], self._que(d, r),
-                   self._horas(r), P.fecha_corta(r["vigente_desde"]) + " – " + (P.fecha_corta(r["vigente_hasta"]) if r["vigente_hasta"] else "sin fin"),
-                   self._acciones("parrilla", r, archivados)] for r in filas], narrow_hide=[4])
-        ui.label(f"{len(filas)} asignaci{'ón' if len(filas) == 1 else 'ones'}", "muted")
+        hoy_iso = P.hoy(P.zona(ctx.config)).isoformat()
+        vigencia = (f"Vigente del {P.fecha_corta(sem['vigente_desde'])} al {P.fecha_corta(sem['vigente_hasta'])}"
+                    if sem["vigente_hasta"] else f"Vigente desde el {P.fecha_corta(sem['vigente_desde'])}, sin fecha final")
+        if P.vigente_en(sem, hoy_iso):
+            ui.label(f"{vigencia}: es la semana que suena hoy.", "muted")
+        else:
+            ui.label(f"{vigencia}: hoy no está vigente, así que lo que ves aquí no suena todavía o ya terminó.", "warn")
+        if sem["notas"]:
+            ui.label(sem["notas"], "muted")
+
+    @staticmethod
+    def _semanas_archivadas(ui: UI, archivadas: list[dict]) -> None:
+        if not archivadas:
+            return
+        ui.separator()
+        ui.label("Semanas archivadas", "title")
+        ui.table(["Semana", "Vigencia", "Acciones"],
+                 [[x["nombre"], P.fecha_corta(x["vigente_desde"]) + " – " + (P.fecha_corta(x["vigente_hasta"]) if x["vigente_hasta"] else "sin fin"),
+                   UI.actions(("Restaurar", "semana.restaurar", {"id": x["id"]}))] for x in sorted(archivadas, key=lambda x: x["id"])],
+                 narrow_hide=[1])
 
     # -- pestaña Relojes -----------------------------------------------------------------------------------------------------
     def _pestana_reloj(self, ui: UI, ctx: sdk.Context, d: dict) -> None:
@@ -346,6 +393,10 @@ class ParrillaPanel(sdk.Editor):
             return {"nombre": fila["nombre"], "notas": fila["notas"] or ""}
         if e == "categoria":
             return {"nombre": fila["nombre"], "descripcion": fila["descripcion"] or ""}
+        if e == "semana":
+            return {"nombre": fila["nombre"], "vigente_desde": P.fecha_corta(fila["vigente_desde"]),
+                    "vigente_hasta": P.fecha_corta(fila["vigente_hasta"]) if fila["vigente_hasta"] else "",
+                    "notas": fila["notas"] or ""}
         if e == "slot":
             cat = d["por_id"]["categoria"].get(fila["categoria_id"]) if fila["categoria_id"] else None
             return {"tipo": P.TIPOS[fila["tipo"]], "categoria_id": cat["nombre"] if cat else "",
@@ -353,9 +404,7 @@ class ParrillaPanel(sdk.Editor):
         dp = d["por_id"]["daypart"].get(fila["daypart_id"])
         return {"dias": P.DIAS[fila["dia_semana"]].capitalize(), "daypart_id": self._op_franja(dp) if dp else "",
                 "reloj_id": self._nombre(d, "reloj", fila["reloj_id"]), "programa_id": self._nombre(d, "programa", fila["programa_id"]),
-                "hora_desde": fila["hora_desde"] or "", "hora_hasta": fila["hora_hasta"] or "", "_edita": "1",
-                "vigente_desde": P.fecha_corta(fila["vigente_desde"]),
-                "vigente_hasta": P.fecha_corta(fila["vigente_hasta"]) if fila["vigente_hasta"] else ""}
+                "hora_desde": fila["hora_desde"] or "", "hora_hasta": fila["hora_hasta"] or "", "_edita": "1"}
 
     @staticmethod
     def _nombre(d: dict, e: str, id) -> str:
@@ -370,6 +419,12 @@ class ParrillaPanel(sdk.Editor):
         return [_texto("", "nombre", "Nombre", v.get("nombre", ""), "Por ejemplo Mañana"),
                 _texto("", "desde", "Desde", v.get("desde", ""), "Hora en punto, por ejemplo 06:00"),
                 _texto("", "hasta", "Hasta", v.get("hasta", ""), "Hora en punto, por ejemplo 10:00")]
+
+    def _campos_semana(self, d: dict, v: dict) -> list[dict]:
+        return [_texto("", "nombre", "Nombre", v.get("nombre", ""), "Por ejemplo Parrilla 2026"),
+                _texto("", "vigente_desde", "Vigente desde", v.get("vigente_desde", ""), "DD/MM/AAAA"),
+                _texto("", "vigente_hasta", "Vigente hasta (opcional)", v.get("vigente_hasta", ""), "DD/MM/AAAA"),
+                _texto("", "notas", "Notas", v.get("notas", ""), "Opcional")]
 
     def _campos_reloj(self, d: dict, v: dict) -> list[dict]:
         return [_texto("", "nombre", "Nombre", v.get("nombre", ""), "Por ejemplo Reloj Rock Uno"),
@@ -408,9 +463,7 @@ class ParrillaPanel(sdk.Editor):
             campos.append(_select("reloj_id", "Reloj", v.get("reloj_id") or "(ninguno)", ["(ninguno)", *relojes]))
             if not edita:
                 campos.append(_select("programa_id", "Programa (con su propio horario)", "(ninguno)", ["(ninguno)", *progs]))
-        return [*campos,
-                _texto("", "vigente_desde", "Vigente desde", v.get("vigente_desde", ""), "DD/MM/AAAA"),
-                _texto("", "vigente_hasta", "Vigente hasta (opcional)", v.get("vigente_hasta", ""), "DD/MM/AAAA")]
+        return campos
 
 
 class _Anfitrion:
