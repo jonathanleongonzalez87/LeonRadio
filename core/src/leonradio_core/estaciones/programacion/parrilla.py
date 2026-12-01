@@ -1,4 +1,4 @@
-"""Reglas de la parrilla de Programación (A4a): franjas, relojes, espacios, categorías y asignaciones.
+"""Reglas de la parrilla de Programación (A4a, A4c-1): semanas, franjas, relojes, espacios, categorías y asignaciones.
 
 Capa propia en vez de `register_crud`: las validaciones combinadas (solapes, «reloj o programa», dependientes en uso) no se
 pueden saltar por `<entidad>.editar`. Los mensajes van con las etiquetas del formulario, nunca con columnas ni SQL.
@@ -16,20 +16,23 @@ from ... import entities, sdk
 from ... import paleta
 from . import dimensiones
 
-ENT = {"daypart": "daypart", "reloj": "reloj", "slot": "reloj_slot", "parrilla": "parrilla", "categoria": "categoria"}
-NOMBRE = {"daypart": "Franja", "reloj": "Reloj", "slot": "Espacio", "parrilla": "Asignación", "categoria": "Categoría"}
-FEM = {"daypart": True, "reloj": False, "slot": False, "parrilla": True, "categoria": True}
+ENT = {"daypart": "daypart", "reloj": "reloj", "slot": "reloj_slot", "parrilla": "parrilla", "categoria": "categoria",
+       "semana": "semana"}
+NOMBRE = {"daypart": "Franja", "reloj": "Reloj", "slot": "Espacio", "parrilla": "Asignación", "categoria": "Categoría",
+          "semana": "Semana"}
+FEM = {"daypart": True, "reloj": False, "slot": False, "parrilla": True, "categoria": True, "semana": True}
 CLAVES = {
     "daypart": ("nombre", "desde", "hasta"),
     "reloj": ("nombre", "notas"),
     "categoria": ("nombre", "descripcion", "criterios"),
     "slot": ("reloj_id", "tipo", "categoria_id", "duracion_obj_s", "etiqueta"),
-    "parrilla": ("dias", "dia_semana", "daypart_id", "reloj_id", "programa_id", "hora_desde", "hora_hasta", "vigente_desde",
-                 "vigente_hasta", "notas"),
+    "parrilla": ("semana_id", "dias", "dia_semana", "daypart_id", "reloj_id", "programa_id", "hora_desde", "hora_hasta", "notas"),
+    "semana": ("nombre", "vigente_desde", "vigente_hasta", "notas"),
 }
 OBLIGATORIOS = {
     "daypart": ("nombre", "desde", "hasta"), "reloj": ("nombre",), "categoria": ("nombre",),
-    "slot": ("reloj_id", "tipo", "duracion_obj_s"), "parrilla": ("daypart_id", "vigente_desde"),
+    "slot": ("reloj_id", "tipo", "duracion_obj_s"), "parrilla": ("daypart_id",),
+    "semana": ("nombre", "vigente_desde"),
 }
 ETIQUETA = {     # clave de la API o columna → etiqueta del formulario
     "daypart": {"nombre": "nombre", "nombre_norm": "nombre", "desde": "desde", "hasta": "hasta"},
@@ -37,9 +40,10 @@ ETIQUETA = {     # clave de la API o columna → etiqueta del formulario
     "categoria": {"nombre": "nombre", "nombre_norm": "nombre", "descripcion": "descripción"},
     "slot": {"reloj_id": "reloj", "tipo": "tipo", "categoria_id": "categoría", "duracion_obj_s": "duración",
              "etiqueta": "etiqueta"},
-    "parrilla": {"dias": "días", "dia_semana": "día", "daypart_id": "franja", "reloj_id": "reloj", "programa_id": "programa",
-                 "hora_desde": "Desde (hora)", "hora_hasta": "Hasta (hora)", "vigente_desde": "Vigente desde",
-                 "vigente_hasta": "Vigente hasta", "notas": "notas"},
+    "parrilla": {"semana_id": "semana", "dias": "días", "dia_semana": "día", "daypart_id": "franja", "reloj_id": "reloj",
+                 "programa_id": "programa", "hora_desde": "Desde (hora)", "hora_hasta": "Hasta (hora)", "notas": "notas"},
+    "semana": {"nombre": "nombre", "nombre_norm": "nombre", "vigente_desde": "Vigente desde",
+               "vigente_hasta": "Vigente hasta", "notas": "notas"},
 }
 TIPOS = {"musica": "Música", "jingle": "Jingle", "pisador": "Pisador", "separador": "Separador", "tanda": "Tanda",
          "mencion": "Mención"}
@@ -53,7 +57,8 @@ HORA = re.compile(r"^([01]\d|2[0-3]):00$")
 ARCHIVADO = {"daypart": "la franja está archivada: restáurala primero", "reloj": "el reloj está archivado: restáuralo primero",
              "categoria": "la categoría está archivada: restáurala primero",
              "slot": "el espacio está archivado: restáuralo primero",
-             "parrilla": "la asignación está archivada: restáurala primero"}
+             "parrilla": "la asignación está archivada: restáurala primero",
+             "semana": "la semana está archivada: restáurala primero"}
 SIN_REGISTRO = "No se guardó: abre primero un registro con «Editar» o con «Nuevo …»."
 SEMANA = 7 * 1440
 MAX_TEXTO = 2000
@@ -146,6 +151,11 @@ def todas(reg, entidad: str, **kw) -> list[dict]:
             return items
 
 
+def asignaciones_de(reg, semana_id) -> int:
+    """Cuántas asignaciones activas tiene una semana (las que dejan de aplicarse si se archiva)."""
+    return reg.list("parrilla", where={"semana_id": entities.check_id(semana_id)}, limit=1)["total"]
+
+
 def mensaje_en_uso(reg, entidad: str, fila: dict) -> str | None:
     """Por qué no se puede archivar (con nombre y lugar), o `None` si nada lo usa. Sirve a los comandos y al panel."""
     if entidad in ("daypart", "reloj"):
@@ -210,19 +220,19 @@ def _dentro(reg, fila: dict) -> None:
         raise ValueError("«Hasta (hora)» debe ser después de «Desde (hora)»: ajusta las horas")
 
 
-def _se_cruzan(a: dict, b: dict) -> bool:
-    return a["vigente_desde"] <= (b["vigente_hasta"] or "9999") and b["vigente_desde"] <= (a["vigente_hasta"] or "9999")
+def _se_cruzan(a: dict, b: dict) -> bool:        # dos vigencias (de semanas) que comparten algún día
+    return a["vigente_desde"] <= (b.get("vigente_hasta") or "9999") and b["vigente_desde"] <= (a.get("vigente_hasta") or "9999")
 
 
 def _revisar_solape(reg, cand: dict, excluir: int | None = None) -> None:
-    """`cand`: dia_semana, daypart_id, horas (si es programa), vigente_desde, vigente_hasta. Choca con otra fila activa del
-    mismo tipo (base con base, programa con programa) si se cruzan horas y fechas; un programa dentro de una franja con base
+    """`cand`: semana_id, dia_semana, daypart_id y horas (si es programa). Choca con otra fila activa de la MISMA semana y del
+    mismo tipo (base con base, programa con programa) si se cruzan las horas; un programa dentro de una franja con base
     no choca: así se anida."""
     dayparts = {d["id"]: d for d in todas(reg, "daypart", include_archived=True)}
     prog = cand.get("programa_id") is not None
     mios = _intervalos_fila(cand, dayparts[cand["daypart_id"]])
     for otra in todas(reg, "parrilla"):
-        if otra["id"] == excluir or not _se_cruzan(cand, otra) or (otra["programa_id"] is not None) != prog:
+        if otra["id"] == excluir or otra["semana_id"] != cand["semana_id"] or (otra["programa_id"] is not None) != prog:
             continue
         dp2 = dayparts.get(otra["daypart_id"])
         if dp2 is None:
@@ -231,9 +241,16 @@ def _revisar_solape(reg, cand: dict, excluir: int | None = None) -> None:
             if prog:
                 nombre = reg.get("programa", otra["programa_id"])["nombre"]
                 raise ValueError(f"«{nombre}» ya suena el {DIAS[otra['dia_semana']]} de {otra['hora_desde']} a "
-                                 f"{otra['hora_hasta']} en esas fechas: cambia las horas o las fechas, o archiva la otra asignación")
-            raise ValueError(f"ya hay «{dp2['nombre']}» el {DIAS[otra['dia_semana']]} en esas fechas: "
-                             f"cambia las fechas o archiva la otra asignación")
+                                 f"{otra['hora_hasta']} en esa semana: cambia las horas, o archiva la otra asignación")
+            raise ValueError(f"ya hay «{dp2['nombre']}» el {DIAS[otra['dia_semana']]} en esa semana: "
+                             f"cambia la franja o archiva la otra asignación")
+
+
+def _revisar_cruce_semana(reg, cand: dict, excluir: int | None = None) -> None:
+    """Dos semanas activas no pueden estar vigentes a la vez: los días contiguos (31/12 y 01/01) sí se aceptan."""
+    for otra in todas(reg, "semana"):
+        if otra["id"] != excluir and _se_cruzan(cand, otra):
+            raise ValueError(f"ya hay la semana «{otra['nombre']}» en esas fechas: cambia las fechas o archiva la otra semana")
 
 
 # -- preparar: valores de la API → columnas validadas ------------------------------------------------------------------
@@ -249,7 +266,7 @@ def preparar(reg, entidad: str, actual: dict | None, valores: dict, parcial: boo
             if (actual is None and v.get(k) is None) or (k in v and v[k] is None):
                 raise ValueError(f"falta «{ETIQUETA[entidad].get(k, k)}»")
     return {"daypart": _daypart, "reloj": _reloj, "categoria": _categoria, "slot": _slot,
-            "parrilla": _parrilla}[entidad](reg, actual, v, parcial)
+            "parrilla": _parrilla, "semana": _semana}[entidad](reg, actual, v, parcial)
 
 
 def _daypart(reg, actual, v, parcial) -> dict:
@@ -262,6 +279,21 @@ def _daypart(reg, actual, v, parcial) -> dict:
     d, h = out.get("desde") or actual["desde"], out.get("hasta") or actual["hasta"]
     if d == h:
         raise ValueError("la franja no puede empezar y terminar a la misma hora")
+    return out
+
+
+def _semana(reg, actual, v, parcial) -> dict:
+    out = {k: v[k] for k in ("nombre", "notas") if k in v}
+    for k in ("vigente_desde", "vigente_hasta"):
+        if v.get(k) is not None:
+            out[k] = _fecha(v[k], ETIQUETA["semana"][k]).isoformat()
+        elif k in v:
+            out[k] = None
+    if parcial:
+        return out
+    juntas = {**(actual or {}), **out}
+    if juntas.get("vigente_hasta") and juntas["vigente_hasta"] < juntas["vigente_desde"]:
+        raise ValueError("«Vigente hasta» no puede ser anterior a «Vigente desde»")
     return out
 
 
@@ -330,11 +362,8 @@ def _parrilla(reg, actual, v, parcial) -> dict:
             out[k] = _hora(v[k])
         elif k in v:
             out[k] = None
-    for k in ("vigente_desde", "vigente_hasta"):
-        if v.get(k) is not None:
-            out[k] = _fecha(v[k], ETIQUETA["parrilla"][k]).isoformat()
-        elif k in v:
-            out[k] = None
+    if v.get("semana_id") is not None:
+        out["semana_id"] = _activa(reg, "semana", v["semana_id"], "elige una semana activa")["id"]
     if v.get("daypart_id") is not None:
         out["daypart_id"] = _activa(reg, "daypart", v["daypart_id"], "elige una franja activa")["id"]
     if v.get("reloj_id") is not None:
@@ -356,6 +385,11 @@ def _parrilla(reg, actual, v, parcial) -> dict:
             out["reloj_id"] = None
     if parcial:
         return out
+    if actual is None and "semana_id" not in out:      # una sola semana activa: se usa; si no, hay que elegir
+        activas = todas(reg, "semana")
+        if len(activas) != 1:
+            raise ValueError("elige la semana")
+        out["semana_id"] = activas[0]["id"]
     juntas = {**(actual or {}), **out}
     if juntas.get("reloj_id") is None and juntas.get("programa_id") is None:
         raise ValueError("elige un reloj o un programa")
@@ -364,8 +398,6 @@ def _parrilla(reg, actual, v, parcial) -> dict:
     if out.get("reloj_id") is not None and not reg.list("reloj_slot", where={"reloj_id": out["reloj_id"]}, limit=1)["total"]:
         nombre = reg.get("reloj", out["reloj_id"])["nombre"]
         raise ValueError(f"el reloj «{nombre}» no tiene espacios: ábrelo en la pestaña «Relojes», agrégalos y vuelve")
-    if juntas.get("vigente_hasta") and juntas["vigente_hasta"] < juntas["vigente_desde"]:
-        raise ValueError("«Vigente hasta» no puede ser anterior a «Vigente desde»")
     _dentro(reg, juntas)
     return out
 
@@ -409,13 +441,16 @@ def crear(host, entidad: str, valores: dict, who: str):
                 limpio.pop("dia_semana", None)
                 if dias is None:
                     raise ValueError("falta «días»")
-                limpio.setdefault("vigente_hasta", None)
+                sem = reg.get("semana", limpio["semana_id"])       # columnas legadas: NOT NULL, sin leerse jamás
                 ids = []
                 for d in dias:
-                    fila = {**limpio, "dia_semana": d}
+                    fila = {**limpio, "dia_semana": d, "vigente_desde": sem["vigente_desde"],
+                            "vigente_hasta": sem["vigente_hasta"]}
                     _revisar_solape(reg, fila)
                     ids.append(w.create("parrilla", fila, who=who))
                 return ids
+            if entidad == "semana":
+                _revisar_cruce_semana(reg, limpio)
             if entidad == "slot":
                 orden = max((s["orden"] for s in todas(reg, "reloj_slot", where={"reloj_id": limpio["reloj_id"]},
                                                        include_archived=True)), default=0) + 1
@@ -448,6 +483,8 @@ def editar(host, entidad: str, id, valores: dict, who: str) -> None:
         with reg.transaction():
             if entidad == "parrilla":
                 _revisar_solape(reg, {**actual, **limpio}, excluir=actual["id"])
+            if entidad == "semana" and {"vigente_desde", "vigente_hasta"} & set(limpio):
+                _revisar_cruce_semana(reg, {**actual, **limpio}, excluir=actual["id"])
             _escritor(host).update(ENT[entidad], id, limpio, who=who)
             if entidad == "daypart" and {"desde", "hasta"} & set(limpio):
                 for fila in todas(reg, "parrilla", where={"daypart_id": id}):
@@ -479,11 +516,14 @@ def restaurar(host, entidad: str, id, who: str) -> None:
                     _activa(reg, "categoria", fila["categoria_id"], "su categoría está archivada: restáurala primero")
             if entidad == "parrilla":
                 _activa(reg, "daypart", fila["daypart_id"], "su franja está archivada: restáurala primero")
+                _activa(reg, "semana", fila["semana_id"], "su semana está archivada: restáurala primero")
                 if fila["reloj_id"] is not None:
                     _activa(reg, "reloj", fila["reloj_id"], "su reloj está archivado: restáuralo primero")
                 else:
                     _activa(reg, "programa", fila["programa_id"], "su programa está archivado: no se puede restaurar")
                 _revisar_solape(reg, fila, excluir=fila["id"])
+            if entidad == "semana":
+                _revisar_cruce_semana(reg, fila, excluir=fila["id"])
             _escritor(host).restore(ENT[entidad], id, who=who)
     _seguro(entidad, run)
 
@@ -546,8 +586,38 @@ def resumen_reloj(host, id) -> dict:
             "diferencia_s": planeado - 3600}
 
 
+def vigente_en(fila: dict, iso: str) -> bool:
+    return fila["vigente_desde"] <= iso and (not fila["vigente_hasta"] or iso <= fila["vigente_hasta"])
+
+
+def semanas_vigentes(reg, iso: str) -> list[dict]:
+    """Semanas activas vigentes ese día, la de `vigente_desde` más reciente primero. Normalmente es una sola: el cruce se
+    rechaza al guardar; varias solo aparecen en datos heredados."""
+    return sorted((s for s in todas(reg, "semana") if vigente_en(s, iso)), key=lambda s: (s["vigente_desde"], s["id"]),
+                  reverse=True)
+
+
+def semana_para(host, fecha: date | str) -> dict | None:
+    """La semana activa vigente ese día, o `None`. Es el gancho de las excepciones por fecha (festivos «tratar como
+    domingo» o «usar otra semana»): se resolverían aquí, sin tocar `celda_en` ni el panel."""
+    iso = fecha if isinstance(fecha, str) else fecha.isoformat()
+    vigentes = semanas_vigentes(host.entities, iso)
+    return vigentes[0] if vigentes else None
+
+
+def semana_elegida(reg, state, tz) -> dict | None:
+    """La semana que muestra el panel: la elegida (si sigue activa), si no la vigente hoy, si no la de vigencia más reciente."""
+    activas = todas(reg, "semana")
+    elegida = next((s for s in activas if s["id"] == state.get("parrilla.semana")), None)
+    if elegida or not activas:
+        return elegida
+    vigentes = semanas_vigentes(reg, hoy(tz).isoformat())
+    return vigentes[0] if vigentes else max(activas, key=lambda s: (s["vigente_desde"], s["id"]))
+
+
 def celda_en(host, cuando: datetime) -> dict | None:
     """¿Qué reloj o programa toca a esa hora? Puro: no escribe. `cuando` aware (cualquier zona) o naive (hora local).
+    Solo cuentan las filas de una semana activa y vigente el día en que empezó la franja (ver `semana_para`).
     Gana el programa que cubre esa hora (con su propio inicio y fin); si no hay, el reloj base de la franja.
     El fin es exclusivo; la parte de una franja que cruza la medianoche cuenta en el día en que empezó."""
     tz = zona(host.config)
@@ -558,6 +628,7 @@ def celda_en(host, cuando: datetime) -> dict | None:
     dia_hoy = loc.date()
     dia_ayer = dia_hoy - timedelta(days=1)
     dayparts = {d["id"]: d for d in todas(host.entities, "daypart")}
+    por_dia = {dia: {s["id"]: s for s in semanas_vigentes(host.entities, dia.isoformat())} for dia in (dia_hoy, dia_ayer)}
     hallados = []
     for r in todas(host.entities, "parrilla"):
         dp = dayparts.get(r["daypart_id"])
@@ -569,28 +640,29 @@ def celda_en(host, cuando: datetime) -> dict | None:
             if r["dia_semana"] != dia.weekday():
                 continue
             ok = (loc.hour >= h1 if cruza else h1 <= loc.hour < h2) if dia == dia_hoy else (cruza and loc.hour < h2)
-            iso = dia.isoformat()
-            if ok and r["vigente_desde"] <= iso and (not r["vigente_hasta"] or iso <= r["vigente_hasta"]):
-                hallados.append((r, dp))
+            if ok and r["semana_id"] in por_dia[dia]:
+                hallados.append((r, dp, por_dia[dia][r["semana_id"]]["vigente_desde"]))
     inicio = loc.replace(minute=0, second=0, microsecond=0)
     fin = inicio + timedelta(hours=1)
     programas = []
-    for r, dp in hallados:
+    for r, dp, desde in hallados:
         if r["programa_id"] is not None and r["hora_desde"] and r["hora_hasta"]:
             d, h = _rel(dp, r)
             ahora_rel = (loc.hour - int(dp["desde"][:2])) % 24
             if d <= ahora_rel < h:
-                programas.append((r, dp, inicio - timedelta(hours=ahora_rel - d), inicio + timedelta(hours=h - ahora_rel)))
-    if programas:
-        r, dp, inicio, fin = max(programas, key=lambda x: (x[0]["vigente_desde"], x[0]["id"]))
+                programas.append((r, dp, desde, inicio - timedelta(hours=ahora_rel - d),
+                                  inicio + timedelta(hours=h - ahora_rel)))
+    if programas:                                  # empates (semanas cruzadas heredadas): la de vigencia más reciente
+        r, dp, _, inicio, fin = max(programas, key=lambda x: (x[2], x[0]["id"]))
     else:
-        bases = [(r, dp) for r, dp in hallados if r["programa_id"] is None]
+        bases = [(r, dp, desde) for r, dp, desde in hallados if r["programa_id"] is None]
         if not bases:
             return None
-        r, dp = max(bases, key=lambda x: (x[0]["vigente_desde"], x[0]["id"]))
+        r, dp, _ = max(bases, key=lambda x: (x[2], x[0]["id"]))
     return {"parrilla_id": r["id"], "daypart": {"id": dp["id"], "nombre": dp["nombre"], "desde": dp["desde"],
                                                  "hasta": dp["hasta"]},
-            "reloj_id": r["reloj_id"], "programa_id": r["programa_id"], "inicio_hora": inicio, "fin_hora": fin}
+            "reloj_id": r["reloj_id"], "programa_id": r["programa_id"], "inicio_hora": inicio, "fin_hora": fin,
+            "semana_id": r["semana_id"]}
 
 
 def _trozos(dia: int, ini: int, fin: int) -> list[tuple[int, int, int]]:
@@ -602,22 +674,19 @@ def _trozos(dia: int, ini: int, fin: int) -> list[tuple[int, int, int]]:
     return [(dia, ini, 1440), ((dia + 1) % 7, 0, fin - 1440)]
 
 
-def vigente_en(fila: dict, iso: str) -> bool:
-    return fila["vigente_desde"] <= iso and (not fila["vigente_hasta"] or iso <= fila["vigente_hasta"])
-
-
-def bloques_semana(filas: list[dict], dayparts: dict, relojes: dict, programas: dict, hoy_iso: str) -> list[dict]:
-    """Función pura: filas de la parrilla (solo las vigentes hoy cuentan) → bloques de la vista semanal.
+def bloques_semana(filas: list[dict], dayparts: dict, relojes: dict, programas: dict) -> list[dict]:
+    """Función pura: filas de la parrilla de UNA semana (el panel pasa solo las de la semana elegida; las archivadas no
+    cuentan) → bloques de la vista semanal.
     Fila base = horas de su franja (de las 19:00 a las 00:00 → 19:00–24:00; si cruza de verdad, se parte en dos días);
     fila de programa = sus horas dentro de la franja. `dayparts`, `relojes` y `programas` van por id.
     Devuelve primero los bloques de reloj y luego los de programa: {dia, desde_min, hasta_min, tipo, titulo, detalle,
     franja, parrilla_id, color_key}."""
-    vigentes = [r for r in filas if not r["archived"] and vigente_en(r, hoy_iso) and r["daypart_id"] in dayparts]
+    vigentes = [r for r in filas if not r["archived"] and r["daypart_id"] in dayparts]
     bases: dict[tuple, dict] = {}
-    for r in vigentes:                                    # una base por franja y día: gana la de vigencia más reciente
+    for r in vigentes:                                    # una base por franja y día (dentro de una semana no se repite)
         if r["programa_id"] is None:
             k = (r["daypart_id"], r["dia_semana"])
-            if k not in bases or (r["vigente_desde"], r["id"]) > (bases[k]["vigente_desde"], bases[k]["id"]):
+            if k not in bases or r["id"] > bases[k]["id"]:
                 bases[k] = r
     reloj, programa = [], []
     for r in bases.values():
@@ -705,7 +774,7 @@ def geometria_reloj(nombre: str, slots: list[dict], categorias: dict) -> dict:
 
 def nombre_de(entidad: str, fila: dict) -> str:
     """Cómo se nombra un registro en los avisos: «Franja «Mañana»», «Espacio», «Asignación»."""
-    if entidad in ("daypart", "reloj", "categoria"):
+    if entidad in ("daypart", "reloj", "categoria", "semana"):
         return f"{NOMBRE[entidad]} «{fila['nombre']}»"
     return NOMBRE[entidad]
 
@@ -757,13 +826,13 @@ def del_formulario(reg, entidad: str, clave: str, raw):
             return _por_nombre(reg, "reloj", texto, "elige un reloj activo")
         if clave == "programa_id":
             return _por_nombre(reg, "programa", texto, "elige un programa activo")
-        if clave in ("vigente_desde", "vigente_hasta"):
-            m = FECHA_LOCAL.match(texto)
-            if m:
-                try:
-                    return date(int(m.group(3)), int(m.group(2)), int(m.group(1))).isoformat()
-                except ValueError:
-                    raise ValueError(f"«{ETIQUETA['parrilla'][clave]}» debe ser una fecha, por ejemplo 01/12/2026") from None
+    if entidad == "semana" and clave in ("vigente_desde", "vigente_hasta"):
+        m = FECHA_LOCAL.match(texto)
+        if m:
+            try:
+                return date(int(m.group(3)), int(m.group(2)), int(m.group(1))).isoformat()
+            except ValueError:
+                raise ValueError(f"«{ETIQUETA['semana'][clave]}» debe ser una fecha, por ejemplo 01/12/2026") from None
     return texto
 
 
@@ -792,11 +861,13 @@ def register(host: sdk.Host) -> None:
 
         def archivar_cmd(ctx, id) -> None:
             try:
+                dejan = asignaciones_de(reg, id) if entidad == "semana" else 0
                 archivar(host, entidad, id, ctx.principal)
             except ValueError as exc:
                 avisar(ctx, entidad, aviso=f"No se pudo archivar: {str(exc).rstrip('.')}.")
                 raise
-            avisar(ctx, entidad, listo=f"{nombre_de(entidad, reg.get(ENT[entidad], id))} archivad{suf}. "
+            aviso = (f" Deja de aplicar {dejan} asignaci{'ón' if dejan == 1 else 'ones'}." if dejan else "")
+            avisar(ctx, entidad, listo=f"{nombre_de(entidad, reg.get(ENT[entidad], id))} archivad{suf}.{aviso} "
                                        f"Puedes restaurarl{suf} desde «Archivados».")
             ctx.set_state("parrilla.sel", None)
 
@@ -829,7 +900,9 @@ def register(host: sdk.Host) -> None:
         sel = {"entidad": entidad, "id": id}
         if id is None:
             sel["borrador"] = {}
-            if entidad == "parrilla":         # «Vigente desde» arranca con hoy (hora de la emisora)
+            if entidad == "parrilla" and semana_elegida(reg, ctx.state, zona(host.config)) is None:
+                raise ValueError("crea primero una semana")
+            if entidad == "semana":           # «Vigente desde» arranca con hoy (hora de la emisora)
                 sel["borrador"] = {"vigente_desde": fecha_corta(hoy(zona(host.config)))}
             if entidad == "slot":
                 abierto = ctx.state.get("parrilla.reloj")
@@ -902,6 +975,11 @@ def register(host: sdk.Host) -> None:
             api = {k: del_formulario(reg, entidad, k, raw) for k, raw in sel["borrador"].items()}
             if entidad == "slot":
                 api["reloj_id"] = sel["reloj_id"]
+            if entidad == "parrilla":
+                elegida = semana_elegida(reg, ctx.state, zona(host.config))
+                if elegida is None:
+                    raise ValueError("elige la semana")
+                api["semana_id"] = elegida["id"]
             nuevo = crear(host, entidad, api, ctx.principal)
         except ValueError as exc:
             avisar(ctx, entidad, aviso=f"No se guardó: {_mensaje(entidad, exc)}.")
@@ -910,6 +988,8 @@ def register(host: sdk.Host) -> None:
             ctx.set_state("parrilla.sel", None)
             avisar(ctx, entidad, listo=f"Asignación creada ({len(nuevo)} día{'s' if len(nuevo) != 1 else ''}).")
             return nuevo
+        if entidad == "semana":
+            ctx.set_state("parrilla.semana", nuevo)
         ctx.set_state("parrilla.sel", None if entidad == "slot" else {"entidad": entidad, "id": nuevo})
         avisar(ctx, entidad, listo=f"{nombre_de(entidad, reg.get(ENT[entidad], nuevo))} "
                                    f"{'creada' if FEM[entidad] else 'creado'}.")
@@ -933,6 +1013,15 @@ def register(host: sdk.Host) -> None:
         ctx.set_state("parrilla.criterio", {})
         avisar(ctx, "categoria", listo="Criterio agregado.")
 
+    def elegir_semana(ctx, id=None, semana=None) -> None:
+        """Fija la semana que muestra el panel: por id (botones) o por nombre (el desplegable del panel)."""
+        if id is None:
+            id = _por_nombre(reg, "semana", semana if isinstance(semana, str) else "", "elige una semana de la lista")
+        _activa(reg, "semana", id, "elige una semana activa")
+        ctx.set_state("parrilla.semana", id)
+        ctx.set_state("parrilla.sel", None)
+        avisar(ctx, None)
+
     def archivados(ctx, entidad, ver=None) -> None:
         entidad = _entidad(entidad)
         estado = dict(ctx.state.get("parrilla.archivados") or {})
@@ -944,5 +1033,5 @@ def register(host: sdk.Host) -> None:
     for name, fn, risk in (("parrilla.ver", ver, "normal"), ("parrilla.abrir", abrir, "normal"),
                            ("parrilla.cerrar", cerrar, "normal"), ("parrilla.campo", campo, "datos"),
                            ("parrilla.guardar", guardar, "datos"), ("parrilla.criterio", criterio, "datos"),
-                           ("parrilla.archivados", archivados, "normal")):
+                           ("parrilla.archivados", archivados, "normal"), ("parrilla.semana", elegir_semana, "normal")):
         host.register_command(name, fn, risk=risk)

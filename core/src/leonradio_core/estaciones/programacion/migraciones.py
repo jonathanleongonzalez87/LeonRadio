@@ -119,3 +119,32 @@ def m9_programa_en_franja(conn: sqlite3.Connection) -> None:
     for nombre in ("hora_desde", "hora_hasta"):
         if nombre not in cols:
             conn.execute(f"ALTER TABLE parrilla ADD COLUMN {nombre} TEXT")
+
+
+def m11_semana(conn: sqlite3.Connection) -> None:
+    """A4c-1: la semana como plantilla con nombre y vigencia. Solo agrega (tabla `semana`, columna `parrilla.semana_id`) y
+    apunta cada fila de la parrilla a una semana, una por par distinto de vigencia. La vigencia de la fila queda sin leerse."""
+    std = """archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT NOT NULL"""
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS semana (id INTEGER PRIMARY KEY,
+        nombre TEXT NOT NULL, nombre_norm TEXT NOT NULL UNIQUE,
+        vigente_desde TEXT NOT NULL, vigente_hasta TEXT, notas TEXT, {std})""")
+    if "semana_id" not in {r["name"] for r in conn.execute("PRAGMA table_info(parrilla)")}:
+        conn.execute("ALTER TABLE parrilla ADD COLUMN semana_id INTEGER REFERENCES semana(id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_parrilla_semana ON parrilla(semana_id)")
+    # la vigencia más usada se queda con «Parrilla AAAA»; las demás, con sufijo si el nombre se repite
+    grupos = conn.execute("SELECT vigente_desde, vigente_hasta, COUNT(*) AS n FROM parrilla WHERE semana_id IS NULL "
+                          "GROUP BY vigente_desde, vigente_hasta ORDER BY n DESC, vigente_desde, vigente_hasta").fetchall()
+    grupos = grupos[:1] + sorted(grupos[1:], key=lambda g: (g["vigente_desde"], g["vigente_hasta"] or "9999"))
+    now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    for g in grupos:
+        base = f"Parrilla {g['vigente_desde'][:4]}"
+        nombre, n = base, 1
+        while conn.execute("SELECT 1 FROM semana WHERE nombre_norm = ?", (_norm(nombre),)).fetchone():
+            n += 1
+            nombre = f"{base} ({n})"
+        cur = conn.execute("INSERT INTO semana (nombre, nombre_norm, vigente_desde, vigente_hasta, created_at, updated_at, "
+                           "created_by, updated_by) VALUES (?,?,?,?,?,?,'sistema','sistema')",
+                           (nombre, _norm(nombre), g["vigente_desde"], g["vigente_hasta"], now, now))
+        conn.execute("UPDATE parrilla SET semana_id = ? WHERE semana_id IS NULL AND vigente_desde = ? AND vigente_hasta IS ?",
+                     (cur.lastrowid, g["vigente_desde"], g["vigente_hasta"]))
