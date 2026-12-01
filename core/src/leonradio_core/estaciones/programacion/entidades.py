@@ -62,7 +62,14 @@ PARRILLA = Entity(
             Field("hora_desde", max_len=5), Field("hora_hasta", max_len=5),   # solo programas: "HH:00" dentro de la franja
             Field("vigente_desde", "date", required=True), Field("vigente_hasta", "date"),   # legadas: no se leen (ver `semana`)
             Field("daypart_legado_id", "int"),             # franja de antes de m12 (solo rastro: no se lee para resolver)
+            Field("reloj_programa_id", "int", ref="reloj"),     # solo programas: reloj por defecto de sus horas (A4c-3)
             Field("notas", max_len=2000)))
+
+PARRILLA_HORA = Entity(
+    "parrilla_hora", "parrilla_hora", owner="programacion", label="Reloj de una hora",
+    about="Reloj distinto al de la fila para una hora concreta", title="hora",
+    fields=(Field("parrilla_id", "int", ref="parrilla", required=True), Field("hora", required=True, max_len=5),
+            Field("reloj_id", "int", ref="reloj", required=True)))   # hora "HH:00" absoluta
 
 SEMANA = Entity(
     "semana", "semana", owner="programacion", label="Semana", about="Plantilla de parrilla con nombre y vigencia",
@@ -76,4 +83,4 @@ DAYPART_HORARIO = Entity(
             Field("desde", required=True, max_len=5), Field("hasta", required=True, max_len=5)))   # "HH:00"
 
 ALL = (PIEZA, ARTISTA, ALBUM, GENERO, DAYPART, DAYPART_HORARIO, RELOJ, CATEGORIA, CATEGORIA_CRITERIO, RELOJ_ESPACIO, SEMANA,
-       PARRILLA)
+       PARRILLA, PARRILLA_HORA)

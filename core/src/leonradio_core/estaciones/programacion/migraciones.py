@@ -227,3 +227,16 @@ def m12_franjas_globales(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE parrilla SET daypart_legado_id = daypart_id, daypart_id = ? WHERE daypart_id = ?",
                      (g["id"], f["id"]))
         conn.execute("UPDATE daypart SET archived = 1, updated_at = ?, updated_by = 'sistema' WHERE id = ?", (now, f["id"]))
+
+
+def m13_reloj_por_hora(conn: sqlite3.Connection) -> None:
+    """A4c-3: reloj por hora. Solo agrega: `parrilla.reloj_programa_id` (reloj por defecto de las horas de un programa) y la
+    tabla `parrilla_hora` (el reloj de una hora concreta de una fila). Sin relleno: todo suena como antes."""
+    std = """archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT NOT NULL"""
+    if "reloj_programa_id" not in {r["name"] for r in conn.execute("PRAGMA table_info(parrilla)")}:
+        conn.execute("ALTER TABLE parrilla ADD COLUMN reloj_programa_id INTEGER REFERENCES reloj(id)")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS parrilla_hora (id INTEGER PRIMARY KEY,
+        parrilla_id INTEGER NOT NULL REFERENCES parrilla(id), hora TEXT NOT NULL,
+        reloj_id INTEGER NOT NULL REFERENCES reloj(id), {std})""")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_parrilla_hora ON parrilla_hora(parrilla_id, hora) WHERE archived = 0")

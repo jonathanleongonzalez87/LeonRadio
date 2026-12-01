@@ -26,9 +26,13 @@ def _mmss(s: int) -> str:
 def _leer(ctx: sdk.Context) -> dict:
     ents = ctx.entities
     d = {e: P.todas(ents, e, include_archived=True)
-         for e in ("semana", "daypart", "reloj", "reloj_slot", "parrilla", "categoria", "categoria_criterio", "programa")}
+         for e in ("semana", "daypart", "reloj", "reloj_slot", "parrilla", "parrilla_hora", "categoria", "categoria_criterio", "programa")}
     d["por_id"] = {e: {r["id"]: r for r in d[e]} for e in ("semana", "daypart", "reloj", "categoria", "programa")}
     d["horarios"] = P.horarios_de(ents)                   # ajustes por día de las franjas: {(franja, día): fila}
+    d["sueltas"] = {}                                     # relojes de horas sueltas de filas activas: {fila: {hora: reloj}}
+    for h in d["parrilla_hora"]:
+        if not h["archived"]:
+            d["sueltas"].setdefault(h["parrilla_id"], {})[h["hora"]] = h["reloj_id"]
     return d
 
 
@@ -165,13 +169,24 @@ class ParrillaPanel(sdk.Editor):
 
     # -- pestaña Semana ----------------------------------------------------------------------------------------------------
     def _que(self, d: dict, r: dict) -> str:
-        if r["reloj_id"] is not None:
-            reloj = d["por_id"]["reloj"].get(r["reloj_id"])
-            return reloj["nombre"] if reloj else "(reloj no disponible)"
+        """«Reloj Rock · 2.ª h: Reloj Acústico», o «Programa: X · Reloj Rock (3 h)»: el reloj de la fila y los de sus horas."""
+        nombre = lambda i: (d["por_id"]["reloj"].get(i) or {}).get("nombre", "(reloj no disponible)")  # noqa: E731
+        por_defecto = r["reloj_id"] if r["programa_id"] is None else r["reloj_programa_id"]
+        dp = d["por_id"]["daypart"].get(r["daypart_id"])
+        horas = P.horas_de(r, P.horario_efectivo(dp, r["dia_semana"], d["horarios"])) if dp else []
+        sueltas = d["sueltas"].get(r["id"], {})
+        cambios = [f"{n}.ª h: {nombre(i)}" for n, h in enumerate(horas, 1)
+                   if (i := sueltas.get(h)) is not None and i != por_defecto]
+        if por_defecto is not None and not cambios and r["programa_id"] is not None and len(horas) > 1:
+            reloj = f"{nombre(por_defecto)} ({len(horas)} h)"
+        else:
+            reloj = " · ".join([*([nombre(por_defecto)] if por_defecto is not None else []), *cambios])
+        if r["programa_id"] is None:
+            return reloj or "(reloj no disponible)"
         prog = d["por_id"]["programa"].get(r["programa_id"])
         if prog is None or prog["archived"]:
             return "Programa archivado"
-        return f"Programa: {prog['nombre']}"
+        return f"Programa: {prog['nombre']}" + (f" · {reloj}" if reloj else "")
 
     @staticmethod
     def _horas(r: dict) -> str:
@@ -209,9 +224,12 @@ class ParrillaPanel(sdk.Editor):
             actual = P.celda_en(_Anfitrion(ctx, d), d["ahora"]) if dayparts else None
             if actual:
                 fila_ahora = next(r for r in d["parrilla"] if r["id"] == actual["parrilla_id"])
-                ui.label(f"Ahora: {actual['daypart']['nombre']} · {self._que(d, fila_ahora)}", "ok")
+                reloj = d["por_id"]["reloj"].get(actual["reloj_id"]) if fila_ahora["programa_id"] is not None else None
+                ui.label(f"Ahora: {actual['daypart']['nombre']} · {self._que(d, fila_ahora)}"
+                         + (f" · suena {reloj['nombre']}" if reloj else ""), "ok")
             ui.custom("semana", bloques=P.bloques_semana(propias, d["por_id"]["daypart"], d["horarios"], d["por_id"]["reloj"],
-                                                          d["por_id"]["programa"]),
+                                                          d["por_id"]["programa"],
+                                                          d["sueltas"]),
                       franjas=P.franjas_semana(dayparts, d["horarios"]),
                       ahora={"dia": d["ahora"].weekday(), "min": d["ahora"].hour * 60 + d["ahora"].minute},
                       command="parrilla.ver")
@@ -439,7 +457,16 @@ class ParrillaPanel(sdk.Editor):
         dp = d["por_id"]["daypart"].get(fila["daypart_id"])
         return {"dias": P.DIAS[fila["dia_semana"]].capitalize(), "daypart_id": self._op_franja(dp) if dp else "",
                 "reloj_id": self._nombre(d, "reloj", fila["reloj_id"]), "programa_id": self._nombre(d, "programa", fila["programa_id"]),
-                "hora_desde": fila["hora_desde"] or "", "hora_hasta": fila["hora_hasta"] or "", "_edita": "1"}
+                "reloj_programa_id": self._nombre(d, "reloj", fila["reloj_programa_id"]),
+                "hora_desde": fila["hora_desde"] or "", "hora_hasta": fila["hora_hasta"] or "", "_edita": "1",
+                **self._valores_horas(d, fila, dp)}
+
+    def _valores_horas(self, d: dict, fila: dict, dp: dict | None) -> dict:
+        """Un valor «hora_HH» por cada hora de la fila (solo si tiene más de una): el reloj propio de esa hora, o vacío."""
+        horas = P.horas_de(fila, P.horario_efectivo(dp, fila["dia_semana"], d["horarios"])) if dp else []
+        if len(horas) < 2:
+            return {}
+        return {f"hora_{h[:2]}": self._nombre(d, "reloj", d["sueltas"].get(fila["id"], {}).get(h)) for h in horas}
 
     @staticmethod
     def _nombre(d: dict, e: str, id) -> str:
@@ -493,11 +520,15 @@ class ParrillaPanel(sdk.Editor):
         if es_programa:         # un programa tiene su horario dentro de la franja y no lleva reloj
             campos += [_select("programa_id", "Programa", v["programa_id"], ["(ninguno)", *progs]),
                        _texto("", "hora_desde", "Desde (hora)", v.get("hora_desde", ""), "Hora en punto, por ejemplo 10:00"),
-                       _texto("", "hora_hasta", "Hasta (hora)", v.get("hora_hasta", ""), "Hora en punto, por ejemplo 12:00")]
+                       _texto("", "hora_hasta", "Hasta (hora)", v.get("hora_hasta", ""), "Hora en punto, por ejemplo 12:00"),
+                       _select("reloj_programa_id", "Reloj de sus horas", v.get("reloj_programa_id") or "(ninguno)",
+                               ["(ninguno)", *relojes])]
         else:
             campos.append(_select("reloj_id", "Reloj", v.get("reloj_id") or "(ninguno)", ["(ninguno)", *relojes]))
             if not edita:
                 campos.append(_select("programa_id", "Programa (con su propio horario)", "(ninguno)", ["(ninguno)", *progs]))
+        for k in sorted(k for k in v if P.HORA_CAMPO.match(k)):      # una fila por hora, solo al editar una fila de varias horas
+            campos.append(_select(k, f"Reloj de las {k[5:]}:00", v[k] or "(el de arriba)", ["(el de arriba)", *relojes]))
         return campos
 
 

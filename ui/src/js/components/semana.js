@@ -1,6 +1,7 @@
 // Horario semanal (A4a): 24 horas × 7 días, como una hoja de papelería. Los relojes base van de fondo y los programas
 // encima, como bloques de color. Props (JSON, no de confianza: solo textContent y números validados):
 //   bloques: [{dia 0–6, desde_min, hasta_min, tipo "programa"|"reloj", titulo, detalle, franja, parrilla_id, color_key}]
+//     (`detalle` del reloj o del programa: el formato y/o «2.ª h: …» si las horas no usan el mismo reloj)
 //   franjas: [{dia 0–6, desde_min, hasta_min, nombre}] las franjas globales con las horas de CADA día (banda lateral)
 //   ahora: {dia, min} (hoy, hora de la emisora) · command: comando que abre la edición (parrilla.ver)
 import { runCommand } from "../api.js";
@@ -63,6 +64,7 @@ export function semana(props, ctx) {
     node.title = [b.tipo === "programa" ? "Programa" : "Reloj", b.titulo, rango, b.franja, b.detalle].filter(Boolean).join(" · ");
     if (b.tipo === "reloj") {
       node.append(el("span", "sem-blk-franja", b.franja), el("span", "sem-blk-sub", b.titulo));
+      if (b.detalle) node.append(el("span", "sem-blk-sub", b.detalle));        // relojes de las horas que no usan el mismo (A4c-3)
     } else {
       node.append(el("span", "sem-blk-title", b.titulo));
       if (largo >= 2 && b.detalle) node.append(el("span", "sem-blk-sub", b.detalle));
