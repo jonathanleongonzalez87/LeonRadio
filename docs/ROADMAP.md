@@ -57,7 +57,7 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | A4c-1 | A | Programación: semana como plantilla con nombre y vigencia (migración 11) | 1 | hecho | A4a | Programación | @jonathanleongonzalez87 |
 | A4c-2 | A | Programación: franjas globales (Madrugada, Mañana, Tarde, Noche) con horario por día; reemplaza las 16 sin borrar (migración 12) | 2 | hecho | A4c-1 | Programación | @jonathanleongonzalez87 |
 | A4c-3 | A | Programación: reloj por hora en programas de varias horas; panel y hoja «Semana» (migración 13) | 1 | hecho | A4c-2 | Programación | @jonathanleongonzalez87 |
-| A4d-1 | A | Programación: catálogo editable de momentos del reloj (tanda, cápsula, cuña protegida, mención, jingle, noticias, hora y clima…) | 2 | pendiente | A4c-3 | Programación | @jonathanleongonzalez87 |
+| A4d-1 | A | Programación: catálogo editable de momentos del reloj (tanda, cápsula, cuña protegida, mención, jingle, noticias, hora y clima…) | 2 | hecho | A4c-3 | Programación | @jonathanleongonzalez87 |
 | A4d-2 | A | Programación: fórmulas de programación musical en los relojes (patrón de categorías y Top N con ranking) | 2 | pendiente | A4c-3 | Programación | @jonathanleongonzalez87 |
 | A4b | A | Programación: generador que propone la cola de la Emisión desde la parrilla («Agregar al final de Emisión») | 1 | pendiente | A4d-1, A4d-2 | Programación | @jonathanleongonzalez87 |
 | A4d-3 | A | Al Aire: panel de menciones (lo que el locutor debe leer en el reloj en curso) | 1 | pendiente | A4d-1, A4b | Al Aire | @jonathanleongonzalez87 |

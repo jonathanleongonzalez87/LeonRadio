@@ -543,6 +543,7 @@ tr.next td{color:var(--c-orange);font-weight:600}
 .rel-num-s{font:500 6px var(--display);fill:var(--c-carbon)}
 .rel-cristal{pointer-events:none}
 .rel-cuna{cursor:pointer;outline:none}.rel-cuna .rel-fill{stroke:var(--c-ink);stroke-width:.8}
+.rel-cuna.rel-prot .rel-fill{stroke:var(--c-bronze-d);stroke-width:2.6}   /* A4d-1: posición garantizada */
 .rel-cuna:hover .rel-fill,.rel-cuna:focus-visible .rel-fill{fill-opacity:1;stroke-width:1.8}
 .rel-hatch{pointer-events:none}
 .rel-dial.dim .rel-cuna:not(.hov):not(.sel) .rel-fill{fill-opacity:.4}
