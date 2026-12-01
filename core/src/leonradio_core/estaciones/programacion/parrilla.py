@@ -14,38 +14,41 @@ from zoneinfo import ZoneInfo
 
 from ... import entities, sdk
 from ... import paleta
-from . import dimensiones
+from . import dimensiones, momentos
 
 ENT = {"daypart": "daypart", "reloj": "reloj", "slot": "reloj_slot", "parrilla": "parrilla", "categoria": "categoria",
-       "semana": "semana"}
+       "semana": "semana", "momento": "momento"}
 NOMBRE = {"daypart": "Franja", "reloj": "Reloj", "slot": "Espacio", "parrilla": "Asignación", "categoria": "Categoría",
-          "semana": "Semana"}
-FEM = {"daypart": True, "reloj": False, "slot": False, "parrilla": True, "categoria": True, "semana": True}
+          "semana": "Semana", "momento": "Momento"}
+FEM = {"daypart": True, "reloj": False, "slot": False, "parrilla": True, "categoria": True, "semana": True, "momento": False}
 CLAVES = {
     "daypart": ("nombre", "desde", "hasta"),
     "reloj": ("nombre", "notas"),
     "categoria": ("nombre", "descripcion", "criterios"),
-    "slot": ("reloj_id", "tipo", "categoria_id", "duracion_obj_s", "etiqueta"),
+    "slot": ("reloj_id", "tipo", "momento_id", "categoria_id", "duracion_obj_s", "etiqueta"),
     "parrilla": ("semana_id", "dias", "dia_semana", "daypart_id", "reloj_id", "programa_id", "reloj_programa_id", "hora_desde",
                  "hora_hasta", "notas"),
     "semana": ("nombre", "vigente_desde", "vigente_hasta", "notas"),
+    "momento": ("nombre", "descripcion", "comportamiento", "kind", "color", "duracion_defecto_s", "protegido"),
 }
 OBLIGATORIOS = {
     "daypart": ("nombre", "desde", "hasta"), "reloj": ("nombre",), "categoria": ("nombre",),
-    "slot": ("reloj_id", "tipo", "duracion_obj_s"), "parrilla": ("daypart_id",),
-    "semana": ("nombre", "vigente_desde"),
+    "slot": ("reloj_id",), "parrilla": ("daypart_id",),       # tipo o momento y duración: los comprueba `_slot`
+    "semana": ("nombre", "vigente_desde"), "momento": ("nombre", "comportamiento"),
 }
 ETIQUETA = {     # clave de la API o columna → etiqueta del formulario
     "daypart": {"nombre": "nombre", "nombre_norm": "nombre", "desde": "desde", "hasta": "hasta"},
     "reloj": {"nombre": "nombre", "nombre_norm": "nombre", "notas": "notas"},
     "categoria": {"nombre": "nombre", "nombre_norm": "nombre", "descripcion": "descripción"},
-    "slot": {"reloj_id": "reloj", "tipo": "tipo", "categoria_id": "categoría", "duracion_obj_s": "duración",
-             "etiqueta": "etiqueta"},
+    "slot": {"reloj_id": "reloj", "tipo": "tipo", "momento_id": "momento", "categoria_id": "categoría",
+             "duracion_obj_s": "duración", "etiqueta": "etiqueta"},
     "parrilla": {"semana_id": "semana", "dias": "días", "dia_semana": "día", "daypart_id": "franja", "reloj_id": "reloj",
                  "programa_id": "programa", "reloj_programa_id": "Reloj de sus horas", "hora_desde": "Desde (hora)",
                  "hora_hasta": "Hasta (hora)", "notas": "notas"},
     "semana": {"nombre": "nombre", "nombre_norm": "nombre", "vigente_desde": "Vigente desde",
                "vigente_hasta": "Vigente hasta", "notas": "notas"},
+    "momento": {"nombre": "nombre", "nombre_norm": "nombre", "descripcion": "descripción", "comportamiento": "comportamiento",
+                "kind": "tipo de pieza", "color": "color", "duracion_defecto_s": "duración típica", "protegido": "protegido"},
 }
 TIPOS = {"musica": "Música", "jingle": "Jingle", "pisador": "Pisador", "separador": "Separador", "tanda": "Tanda",
          "mencion": "Mención"}
@@ -62,7 +65,8 @@ ARCHIVADO = {"daypart": "la franja está archivada: restáurala primero", "reloj
              "categoria": "la categoría está archivada: restáurala primero",
              "slot": "el espacio está archivado: restáuralo primero",
              "parrilla": "la asignación está archivada: restáurala primero",
-             "semana": "la semana está archivada: restáurala primero"}
+             "semana": "la semana está archivada: restáurala primero",
+             "momento": "el momento está archivado: restáuralo primero"}
 SIN_REGISTRO = "No se guardó: abre primero un registro con «Editar» o con «Nuevo …»."
 SEMANA = 7 * 1440
 MAX_TEXTO = 2000
@@ -178,6 +182,8 @@ def mensaje_en_uso(reg, entidad: str, fila: dict) -> str | None:
             n = len(slots)
             return (f"«{fila['nombre']}» está en {n} espacio{'s' if n != 1 else ''} de relojes "
                     f"({', '.join(f'«{r}»' for r in relojes)}). Cámbiala o quítala primero.")
+    if entidad == "momento":
+        return momentos.en_uso(reg, fila)
     return None
 
 
@@ -323,7 +329,7 @@ def preparar(reg, entidad: str, actual: dict | None, valores: dict, parcial: boo
             if (actual is None and v.get(k) is None) or (k in v and v[k] is None):
                 raise ValueError(f"falta «{ETIQUETA[entidad].get(k, k)}»")
     return {"daypart": _daypart, "reloj": _reloj, "categoria": _categoria, "slot": _slot,
-            "parrilla": _parrilla, "semana": _semana}[entidad](reg, actual, v, parcial)
+            "parrilla": _parrilla, "semana": _semana, "momento": _momento}[entidad](reg, actual, v, parcial)
 
 
 def _daypart(reg, actual, v, parcial) -> dict:
@@ -370,18 +376,39 @@ def _categoria(reg, actual, v, parcial) -> dict:
     return out
 
 
+def _momento(reg, actual, v, parcial) -> dict:
+    if v.get("duracion_defecto_s") is not None:
+        v = {**v, "duracion_defecto_s": _duracion(v["duracion_defecto_s"])}
+    return momentos.preparar_momento(reg, actual, v, parcial)
+
+
 def _slot(reg, actual, v, parcial) -> dict:
     out: dict = {}
     if v.get("reloj_id") is not None:
         out["reloj_id"] = _activa(reg, "reloj", v["reloj_id"], "elige un reloj activo")["id"]
+    momento = None                                   # el momento que manda sobre el espacio (el nuevo o el que ya tenía)
+    if v.get("momento_id") is not None:
+        momento = _activa(reg, "momento", v["momento_id"], "elige un momento activo")
+        out["momento_id"] = momento["id"]
+    elif "momento_id" in v:
+        out["momento_id"] = None                     # quita el momento: el espacio conserva el `tipo` que tenía
+    elif actual is not None and actual.get("momento_id") is not None:
+        momento = reg.get("momento", actual["momento_id"])
     if v.get("tipo") is not None:
         t = v["tipo"].strip().lower() if isinstance(v["tipo"], str) else None
         t = next((k for k, n in TIPOS.items() if t in (k, n.lower())), None)
         if t is None:
             raise ValueError("el tipo debe ser música, jingle, pisador, separador, tanda o mención")
         out["tipo"] = t
+    if momento is not None:
+        derivado = momentos.tipo_de(momento)
+        if out.get("tipo", derivado) != derivado:
+            raise ValueError(f"el tipo no corresponde al momento «{momento['nombre']}»: elige solo el momento")
+        out["tipo"] = derivado
     if v.get("duracion_obj_s") is not None:
         out["duracion_obj_s"] = _duracion(v["duracion_obj_s"])
+    elif actual is None and momento is not None and momento["duracion_defecto_s"] and not parcial:
+        out["duracion_obj_s"] = momento["duracion_defecto_s"]
     if "etiqueta" in v:
         if v["etiqueta"] is not None and (not isinstance(v["etiqueta"], str) or len(v["etiqueta"].strip()) > 80):
             raise ValueError("la etiqueta admite hasta 80 caracteres")
@@ -392,6 +419,10 @@ def _slot(reg, actual, v, parcial) -> dict:
         out["categoria_id"] = None
     if parcial:
         return out
+    if actual is None and "tipo" not in out:
+        raise ValueError("elige el momento o el tipo")
+    if actual is None and "duracion_obj_s" not in out:
+        raise ValueError("falta «duracion_obj_s»")
     tipo = out.get("tipo") or (actual or {}).get("tipo")
     cat = out["categoria_id"] if "categoria_id" in out else (actual or {}).get("categoria_id")
     if cat is not None and tipo != "musica":
@@ -597,6 +628,8 @@ def restaurar(host, entidad: str, id, who: str) -> None:
                 _activa(reg, "reloj", fila["reloj_id"], "su reloj está archivado: restáuralo primero")
                 if fila["categoria_id"] is not None:
                     _activa(reg, "categoria", fila["categoria_id"], "su categoría está archivada: restáurala primero")
+                if fila["momento_id"] is not None:
+                    _activa(reg, "momento", fila["momento_id"], "su momento está archivado: restáuralo primero")
             if entidad == "parrilla":
                 _activa(reg, "daypart", fila["daypart_id"], "su franja está archivada: restáurala primero")
                 _activa(reg, "semana", fila["semana_id"], "su semana está archivada: restáurala primero")
@@ -1033,10 +1066,12 @@ def _texto_claro(hex_: str) -> bool:
     return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5
 
 
-def geometria_reloj(nombre: str, slots: list[dict], categorias: dict) -> dict:
+def geometria_reloj(nombre: str, slots: list[dict], categorias: dict, momentos: dict | None = None) -> dict:
     """Función pura: espacios ACTIVOS de un reloj → datos del reloj-torta (ángulos en grados, en sentido horario desde las 12).
     Cada espacio es una cuña proporcional a su duración. Si suma menos de 3600 s queda una cuña vacía; si suma más, las cuñas
-    se reparten los 360° y `sobran_s` lo avisa (la suma es aviso, nunca error). `categorias` va por id."""
+    se reparten los 360° y `sobran_s` lo avisa (la suma es aviso, nunca error). `categorias` y `momentos` (con archivados) van por
+    id. Un espacio con momento usa su nombre, su color y su marca de protegido; sin momento, el color y la etiqueta de su tipo."""
+    momentos = momentos or {}
     ordenados = sorted(slots, key=lambda x: (x["orden"], x["id"]))
     total = sum(x["duracion_obj_s"] for x in ordenados)
     base = max(total, 3600)
@@ -1044,8 +1079,10 @@ def geometria_reloj(nombre: str, slots: list[dict], categorias: dict) -> dict:
     cunas, t = [], 0
     for n, x in enumerate(ordenados, 1):
         cat = categorias.get(x["categoria_id"]) if x["categoria_id"] else None
-        color = paleta.hex_de(COLOR_TIPO[x["tipo"]])
-        cunas.append({"id": x["id"], "n": n, "tipo": x["tipo"], "tipo_nombre": TIPOS[x["tipo"]], "categoria": cat["nombre"] if cat else "",
+        mom = momentos.get(x.get("momento_id")) if x.get("momento_id") else None
+        color = paleta.hex_efectivo(mom["color"], mom["id"]) if mom else paleta.hex_de(COLOR_TIPO[x["tipo"]])
+        cunas.append({"id": x["id"], "n": n, "tipo": x["tipo"], "tipo_nombre": mom["nombre"] if mom else TIPOS[x["tipo"]],
+                      "momento": mom["nombre"] if mom else "", "protegido": bool(mom and mom["protegido"]), "categoria": cat["nombre"] if cat else "",
                       "etiqueta": x["etiqueta"] or "", "desde_s": t, "hasta_s": t + x["duracion_obj_s"],
                       "dur_s": x["duracion_obj_s"], "ang_desde": grados(t), "ang_hasta": grados(t + x["duracion_obj_s"]),
                       "rango": f"{mmss(t)}–{mmss(t + x['duracion_obj_s'])}", "dur": f"{x['duracion_obj_s'] // 60}:{x['duracion_obj_s'] % 60:02d}",
@@ -1063,7 +1100,7 @@ def geometria_reloj(nombre: str, slots: list[dict], categorias: dict) -> dict:
 
 def nombre_de(entidad: str, fila: dict) -> str:
     """Cómo se nombra un registro en los avisos: «Franja «Mañana»», «Espacio», «Asignación»."""
-    if entidad in ("daypart", "reloj", "categoria", "semana"):
+    if entidad in ("daypart", "reloj", "categoria", "semana", "momento"):
         return f"{NOMBRE[entidad]} «{fila['nombre']}»"
     return NOMBRE[entidad]
 
@@ -1088,6 +1125,26 @@ def _por_nombre(reg, entidad: str, texto: str, malo: str) -> int:
     return hallado[0]["id"]
 
 
+def _momento_elegido(reg, texto: str) -> dict:
+    """«Música», un momento activo o (espacio antiguo cuyo momento homónimo se archivó) la etiqueta de un `tipo`."""
+    if texto.lower() in ("música", "musica"):
+        return {"tipo": "musica", "momento_id": None}
+    hallado = reg.list("momento", where={"nombre_norm": entities.norm(texto)}, limit=1)["items"]
+    if hallado:
+        return {"momento_id": hallado[0]["id"]}
+    tipo = next((k for k, n in TIPOS.items() if n.lower() == texto.lower()), None)
+    if tipo:
+        return {"tipo": tipo, "momento_id": None}
+    raise ValueError("elige un momento de la lista")
+
+
+def _aplanar(entidad: str, api: dict) -> dict:
+    """El selector «Momento» del espacio trae un dict (`tipo` y/o `momento_id`): se abre en las claves de la API. Vacío: nada."""
+    if entidad != "slot" or "momento" not in api:
+        return api
+    return {**{k: x for k, x in api.items() if k != "momento"}, **(api["momento"] or {})}
+
+
 def del_formulario(reg, entidad: str, clave: str, raw):
     """Texto de un campo del panel → valor de la API (los select muestran nombres; la API usa ids y AAAA-MM-DD)."""
     if not isinstance(raw, str):
@@ -1099,6 +1156,13 @@ def del_formulario(reg, entidad: str, clave: str, raw):
         return None
     if entidad == "slot" and clave == "tipo":
         return next((k for k, n in TIPOS.items() if n.lower() == texto.lower()), texto)
+    if entidad == "slot" and clave == "momento":
+        return _momento_elegido(reg, texto)
+    if entidad == "momento" and clave in ("comportamiento", "kind"):
+        nombres = momentos.COMPORTAMIENTOS if clave == "comportamiento" else momentos.KINDS
+        return next((k for k, n in nombres.items() if n.lower() == texto.lower()), texto)
+    if entidad == "momento" and clave == "protegido":
+        return {"no": 0, "sí, posición garantizada": 1}.get(texto.lower(), texto)
     if entidad == "slot" and clave == "categoria_id":
         return _por_nombre(reg, "categoria", texto, "elige una categoría activa")
     if entidad == "parrilla":
@@ -1135,7 +1199,7 @@ def _texto_del_campo(entidad: str, clave: str, raw) -> str:
         return raw
     if raw is None:
         return ""
-    if clave == "duracion_obj_s" and isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
+    if clave in ("duracion_obj_s", "duracion_defecto_s") and isinstance(raw, (int, float)) and not isinstance(raw, bool) and math.isfinite(raw):
         return str(int(raw)) if raw == int(raw) else str(raw)
     raise ValueError(f"«{ETIQUETA[entidad].get(clave, clave)}» no es un valor válido")
 
@@ -1239,7 +1303,8 @@ def register(host: sdk.Host) -> None:
                 avisar(ctx, None)
                 return
             if sel["id"] is None:                         # borrador: se anota lo escrito y se valida el formato
-                preparar(reg, entidad, None, {k: None for k in valores}, parcial=True)
+                preparar(reg, entidad, None, {("momento_id" if entidad == "slot" and k == "momento" else k): None
+                                              for k in valores}, parcial=True)
                 valores = {k: _texto_del_campo(entidad, k, raw) for k, raw in valores.items()}
                 bor = {**sel["borrador"], **valores}
                 if entidad == "parrilla":          # reloj y programa son excluyentes; las horas son solo del programa
@@ -1252,7 +1317,7 @@ def register(host: sdk.Host) -> None:
                         bor.update(hora_desde="", hora_hasta="", reloj_programa_id="")
                 sel = {**sel, "borrador": bor}
                 ctx.set_state("parrilla.sel", sel)
-                api = {k: del_formulario(reg, entidad, k, raw) for k, raw in valores.items()}
+                api = _aplanar(entidad, {k: del_formulario(reg, entidad, k, raw) for k, raw in valores.items()})
                 _seguro(entidad, lambda: preparar(reg, entidad, None, api, parcial=True))
             else:
                 sueltas = {k: x for k, x in valores.items() if HORA_CAMPO.match(k)}
@@ -1262,7 +1327,11 @@ def register(host: sdk.Host) -> None:
                     texto = raw.strip() if isinstance(raw, str) else ""
                     hora_reloj(host, sel["id"], f"{k[5:]}:00", None if not texto or texto.startswith("(") else
                                _por_nombre(reg, "reloj", texto, "elige un reloj activo"), ctx.principal)
-                api = {k: del_formulario(reg, entidad, k, raw) for k, raw in valores.items() if k not in sueltas}
+                api = _aplanar(entidad, {k: del_formulario(reg, entidad, k, raw) for k, raw in valores.items()
+                                         if k not in sueltas})
+                if (entidad == "momento" and api.get("comportamiento") == "biblioteca" and "kind" not in api
+                        and not reg.get("momento", sel["id"])["kind"]):
+                    api["kind"] = "other"             # al volverse pieza de la biblioteca arranca en «Otro»: se cambia después
                 podadas = editar(host, entidad, sel["id"], api, ctx.principal) if api else None
                 if podadas:
                     avisar(ctx, entidad, listo=(f"Se archivó 1 reloj de una hora que quedó" if podadas == 1 else
@@ -1281,7 +1350,7 @@ def register(host: sdk.Host) -> None:
             raise ValueError("no hay nada nuevo que guardar")
         entidad = sel["entidad"]
         try:
-            api = {k: del_formulario(reg, entidad, k, raw) for k, raw in sel["borrador"].items()}
+            api = _aplanar(entidad, {k: del_formulario(reg, entidad, k, raw) for k, raw in sel["borrador"].items()})
             if entidad == "slot":
                 api["reloj_id"] = sel["reloj_id"]
             if entidad == "parrilla":
@@ -1373,6 +1442,26 @@ def register(host: sdk.Host) -> None:
         avisar(ctx, "daypart", listo=f"«{reg.get('daypart', dp_id)['nombre']}» vuelve a sus horas predeterminadas "
                                      f"({b['dias'].strip()}).")
 
+    def color(ctx, clave="") -> None:
+        """Lo llama el selector de muestras: anota el color en el borrador o lo guarda si el momento ya existe."""
+        sel = ctx.state.get("parrilla.sel")
+        if not sel or sel.get("entidad") != "momento" or sel.get("archivar"):
+            avisar(ctx, "momento", aviso=SIN_REGISTRO)
+            raise ValueError("elige primero un momento")
+        try:
+            if not isinstance(clave, str):
+                raise ValueError("elige un color de la paleta")
+            if clave:
+                paleta.valida(clave)
+            if sel["id"] is None:
+                ctx.set_state("parrilla.sel", {**sel, "borrador": {**sel["borrador"], "color": clave}})
+            else:
+                editar(host, "momento", sel["id"], {"color": clave or None}, ctx.principal)
+        except ValueError as exc:
+            avisar(ctx, "momento", aviso=f"No se guardó: {_mensaje('momento', exc)}.")
+            raise
+        avisar(ctx, None)
+
     def archivados(ctx, entidad, ver=None) -> None:
         entidad = _entidad(entidad)
         estado = dict(ctx.state.get("parrilla.archivados") or {})
@@ -1384,7 +1473,7 @@ def register(host: sdk.Host) -> None:
     for name, fn, risk in (("parrilla.ver", ver, "normal"), ("parrilla.abrir", abrir, "normal"),
                            ("parrilla.cerrar", cerrar, "normal"), ("parrilla.campo", campo, "datos"),
                            ("parrilla.guardar", guardar, "datos"), ("parrilla.criterio", criterio, "datos"),
-                           ("parrilla.archivados", archivados, "normal"), ("parrilla.semana", elegir_semana, "normal"),
+                           ("parrilla.archivados", archivados, "normal"), ("parrilla.color", color, "datos"), ("parrilla.semana", elegir_semana, "normal"),
                            ("parrilla.horario_campo", horario_campo, "normal"),
                            ("parrilla.horario_aplicar", horario_aplicar, "datos"),
                            ("parrilla.horario_quitar", horario_quitar, "datos")):
