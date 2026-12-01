@@ -815,3 +815,51 @@ def test_componente_reloj_registrado_y_dirección_abre_en_programas():
     codigo = (js / "components" / "reloj.js").read_text(encoding="utf-8")
     assert "innerHTML" not in codigo and "Jonathan" not in codigo
     assert 'area("direccion.programas")' in (js / "main.js").read_text(encoding="utf-8")
+
+
+def test_reloj_al_aire_con_minuto(host):
+    man, reloj, filas = base(host)                           # lunes a viernes, 06–10, reloj base
+    otro = run(host, "reloj.crear", nombre="Reloj Dos")
+    run(host, "slot.crear", reloj_id=otro, tipo="tanda", duracion_obj_s=60)
+    r = parrilla.reloj_al_aire(host, reloj, datetime(2026, 12, 7, 8, 23, 30))
+    assert r == {"minuto": 23, "angulo": 23.5 * 6}
+    assert parrilla.reloj_al_aire(host, reloj, datetime(2026, 12, 7, 9, 0, 0)) == {"minuto": 0, "angulo": 0.0}
+    assert parrilla.reloj_al_aire(host, reloj, datetime(2026, 12, 7, 9, 59, 59))["minuto"] == 59
+    assert parrilla.reloj_al_aire(host, otro, datetime(2026, 12, 7, 8, 23)) is None          # otro reloj: sin aguja
+    assert parrilla.reloj_al_aire(host, reloj, datetime(2026, 12, 12, 8, 23)) is None        # sábado: sin celda
+    assert parrilla.reloj_al_aire(host, reloj, datetime(2026, 12, 7, 12, 0)) is None         # fuera de la franja
+    utc = datetime(2026, 12, 7, 13, 5, tzinfo=timezone.utc)                                  # 08:05 en Bogotá
+    assert parrilla.reloj_al_aire(host, reloj, utc)["minuto"] == 5
+    prog = host.entities.writer("direccion").create("programa", {"nombre": "Programa Prueba"}, who="local")
+    run(host, "parrilla.crear", dias=[0], daypart_id=man, programa_id=prog, hora_desde="08:00", hora_hasta="09:00",
+        vigente_desde="2026-12-01")
+    assert parrilla.reloj_al_aire(host, reloj, datetime(2026, 12, 7, 8, 23)) is None        # cubre un programa: el reloj no suena
+    assert parrilla.reloj_al_aire(host, reloj, datetime(2026, 12, 7, 9, 23))["minuto"] == 23
+
+
+def test_panel_pasa_al_aire_al_componente(host):
+    man, reloj, filas = base(host)
+    run(host, "parrilla.abrir", id=reloj)
+    nodo = next(n for n in _tab(host.draw_editor("programacion.parrilla"), "Relojes") if n["t"] == "custom" and n["component"] == "reloj")
+    assert "al_aire" in nodo["props"] and (nodo["props"]["al_aire"] is None or set(nodo["props"]["al_aire"]) == {"minuto", "angulo"})
+    codigo = (REPO / "ui" / "src" / "js" / "components" / "reloj.js").read_text(encoding="utf-8")
+    assert "setInterval" not in codigo and "requestAnimationFrame" not in codigo and "innerHTML" not in codigo      # estático
+
+
+def test_panel_pasa_el_espacio_abierto_al_reloj(host):
+    man, reloj, filas = base(host)
+    otro = run(host, "reloj.crear", nombre="Reloj Dos")
+    ajeno = run(host, "slot.crear", reloj_id=otro, tipo="tanda", duracion_obj_s=60)
+    nodo = lambda: next(n for n in _tab(host.draw_editor("programacion.parrilla"), "Relojes")  # noqa: E731
+                        if n["t"] == "custom" and n["component"] == "reloj")["props"]
+    run(host, "parrilla.abrir", id=reloj)
+    assert nodo()["abierto"] is None
+    s = host.entities.list("reloj_slot", where={"reloj_id": reloj})["items"][2]["id"]
+    run(host, "parrilla.ver", entidad="slot", id=s)
+    assert nodo()["abierto"] == s and s in [c["id"] for c in nodo()["cunas"]]
+    run(host, "parrilla.ver", entidad="slot", id=s, archivar=True)
+    assert nodo()["abierto"] is None                                          # confirmar archivar no es «abierto en edición»
+    run(host, "parrilla.ver", entidad="slot", id=ajeno)
+    assert nodo()["abierto"] is None                                          # un espacio de otro reloj no se marca aquí
+    run(host, "parrilla.cerrar")
+    assert nodo()["abierto"] is None
