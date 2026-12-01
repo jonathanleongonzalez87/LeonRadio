@@ -156,7 +156,8 @@ def create_app(
         info = host.state.get("audio.info") or {}
         return {"devices": devices, "inputs": inputs, "routes": info.get("routes", {}),
                 "selected_inputs": host.state.get("audio.inputs") or {}, "simulated": info.get("simulated", True),
-                "warnings": info.get("warnings", []), "active": info.get("device", "")}
+                "warnings": info.get("warnings", []), "active": info.get("device", ""),
+                "ducking": host.state.get("audio.ducking") or {"modo": "completo", "pisador": 10.0, "jingle": 6.0, "fusion": 2.0}}
 
     @app.get("/api/cover/{asset_id}", dependencies=[Depends(auth.current_principal)])
     def cover(asset_id: int) -> Response:

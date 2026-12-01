@@ -27,6 +27,7 @@ from .sources import SAMPLE_RATE as SR
 DECKS = ("emision", "aux1", "aux2", "aux3", "aux4")
 SOURCE_OF = {"emision": "auto"}                       # las auxiliares las lanza el operador: «live»
 DUCK_DB = {"pisador": -10.0, "separador": -10.0, "voice": -10.0, "jingle": -6.0}   # ducking por tipo de pieza
+DUCK_MODES = ("completo", "voz")
 MAX_STATE_ITEMS = 200
 
 
@@ -51,6 +52,8 @@ class Playout:
         self.engine.taps.append(self.stream.feed)
         self._stream_at = 0.0
         self._selected: tuple[str, str] | None = None
+        self.duck_db = dict(DUCK_DB)
+        self._load_ducking()
         self._meta_key: tuple | None = None
 
     # ------------------------------------------------------------------ ciclo de vida
@@ -68,6 +71,7 @@ class Playout:
         self._set("stream.config", self.stream.public_config())
         self._set("stream.status", self.stream.status())
         self._set("audio.inputs", settings.load().get("audio", {}).get("inputs", {}))
+        self._set("audio.ducking", self.ducking_info())
         with self.engine.lock:
             for item in self._initial_queue():
                 self.engine.deck("emision").add(item)
@@ -136,6 +140,42 @@ class Playout:
         settings.save(cfg)
         self._audio_info()
         return {"dest": dest, "device": device}
+
+    def _load_ducking(self) -> None:
+        cfg = settings.load().get("audio", {}).get("ducking", {})
+        if cfg.get("modo") in DUCK_MODES:
+            self.engine.duck_mode = cfg["modo"]
+        if isinstance(cfg.get("fusion"), (int, float)) and 0 <= cfg["fusion"] <= 10:
+            self.engine.duck_fusion_s = float(cfg["fusion"])
+        for kind, key in (("pisador", "pisador"), ("separador", "pisador"), ("voice", "pisador"), ("jingle", "jingle")):
+            if isinstance(cfg.get(key), (int, float)) and 0 <= cfg[key] <= 24:
+                self.duck_db[kind] = -float(cfg[key])
+
+    def ducking_info(self) -> dict:
+        return {"modo": self.engine.duck_mode, "pisador": -self.duck_db["pisador"], "jingle": -self.duck_db["jingle"],
+                "fusion": self.engine.duck_fusion_s}
+
+    def set_ducking(self, modo: str, pisador: float, jingle: float, fusion: float | None = None) -> dict:
+        """Cuánto baja la música mientras suena un pisador/separador o un jingle, y si baja toda o solo la banda de la voz."""
+        if modo not in DUCK_MODES:
+            raise ValueError("modo de ducking desconocido")
+        for v in (pisador, jingle):
+            if not isinstance(v, (int, float)) or isinstance(v, bool) or not 0 <= v <= 24:
+                raise ValueError("la bajada debe estar entre 0 y 24 dB")
+        if fusion is not None and (not isinstance(fusion, (int, float)) or isinstance(fusion, bool) or not 0 <= fusion <= 10):
+            raise ValueError("el tiempo de fusión debe estar entre 0 y 10 segundos")
+        self.engine.duck_mode = modo
+        if fusion is not None:
+            self.engine.duck_fusion_s = float(fusion)
+        for kind in ("pisador", "separador", "voice"):
+            self.duck_db[kind] = -float(pisador)
+        self.duck_db["jingle"] = -float(jingle)
+        cfg = settings.load(strict=True)
+        cfg.setdefault("audio", {})["ducking"] = {"modo": modo, "pisador": float(pisador), "jingle": float(jingle),
+                                              "fusion": self.engine.duck_fusion_s}
+        settings.save(cfg)
+        self._set("audio.ducking", self.ducking_info())
+        return self.ducking_info()
 
     def set_input(self, line: str, device: str | None) -> dict:
         """Entrada de línea (micrófono, consola…): por ahora solo se guarda la elección."""
@@ -295,7 +335,7 @@ class Playout:
             self._publish()
             return {"stopped": True}
         item = files.audio_file(self._asset(asset_id))
-        self.engine.fire(item, DUCK_DB.get(item["kind"]))
+        self.engine.fire(item, self.duck_db.get(item["kind"]))
         self._set("cart.last", {"title": item["title"], "at": iso(time.time())})
         self._publish()
         return {"title": item["title"]}
@@ -427,6 +467,7 @@ class Playout:
             self._set("playout.playing", main.playing)
             self._set("playout.stop_after", main.stop_after)
             self._set("cart.active", self.engine.active_voice_ids())
+            self._set("cart.remaining", self.engine.voice_remaining())
             self._publish_meta()
             for n in range(1, 5):
                 d = self.engine.decks[f"aux{n}"]
