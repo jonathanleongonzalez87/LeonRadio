@@ -50,7 +50,7 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | S8 | S | Núcleo: marco de entidades compartidas + Artista, Álbum, Género y Pieza (con su dueño) y panel «Entidades» | 2 | verificado | S5 | Núcleo | @jonathanleongonzalez87 |
 | S10 | S | Núcleo: entidades de Dirección y Al Aire (Programa, Persona, Invitado) | 1 | hecho | S8 | Núcleo | @jonathanleongonzalez87 |
 | S9 | S | Núcleo: estaciones como módulos (registro, menú de editores por estación, convención de paneles; `builtin/` queda como motor de emisión compartido) | 2 | hecho | — | Núcleo | @jonathanleongonzalez87 |
-| A1 | A | Programación: detectar marcas intro/outro y loudness al escanear (#24) | 2 | pendiente | S5 | Programación | @jonathanleongonzalez87 |
+| A1 | A | Programación: detectar marcas intro/outro y loudness (en segundo plano tras el escaneo, #24) | 2 | hecho | S5 | Programación | @jonathanleongonzalez87 |
 | A2 | A | Programación: pisadores automáticos sobre la intro (#23) | 2 | pendiente | A1 | Programación | @jonathanleongonzalez87 |
 | A3 | A | Programación: metadatos ISRC, compositor, editorial (#8) | 2 | pendiente | S8 | Programación | @jonathanleongonzalez87 |
 | A4 | A | Programación: parrilla, relojes y dayparts | 3 | pendiente | S8 | Programación | @jonathanleongonzalez87 |
