@@ -17,11 +17,11 @@ Orden de desarrollo acordado: **primero el núcleo común (S5–S9: datos, segur
 ```
 core/src/leonradio_core/
 ├─ estaciones/
-│  ├─ al_aire/       (nuevos paneles de Al Aire; los actuales aún están en builtin/)
+│  ├─ al_aire/       (paneles nuevos de Al Aire: escaleta, guiones, invitados…)
 │  ├─ programacion/
 │  ├─ direccion/
 │  └─ produccion/
-├─ builtin/          editores y comandos de Al Aire y comunes (se irán moviendo, tarea S9)
+├─ builtin/          motor de emisión compartido: editores y comandos de Emisión, Controles, Auxiliares, Streaming, Monitores… (se queda aquí; decisión de S9)
 ├─ engine/           audio, streaming y monitoreo (núcleo)
 └─ sdk.py            API de editores (núcleo)
 ```

@@ -15,7 +15,7 @@ El plan vive en [docs/ROADMAP.md](docs/ROADMAP.md) (tier list S/A/B/C) y el avan
 - `node scripts/avance.mjs`: % de avance según el ROADMAP.
 
 ## Dónde vive cada cosa
-- `core/src/leonradio_core/`: `engine/` (audio, streaming, monitor), `builtin/` (editores y comandos de Al Aire), `estaciones/` (un módulo por estación de trabajo), `sdk.py` (API de editores/addons), `settings.py` (ajustes locales).
+- `core/src/leonradio_core/`: `engine/` (audio, streaming, monitor), `builtin/` (motor de emisión y sus paneles, compartido), `estaciones/` (un módulo por estación de trabajo), `sdk.py` (API de editores/addons), `settings.py` (ajustes locales).
 - `ui/src/`: `js/` (áreas, renderer, componentes), `css/`. `addons/`: ejemplos. `herramientas/kit-claude-dev/`: el kit de desarrollo (reglas, guardas, agentes). `docs/`: arquitectura y guías. `Referentes/` (fuera del repo): PDF de arquitectura, manual de marca, kit.
 - **Claves**: nunca en el repo. La contraseña de Icecast vive en `%LOCALAPPDATA%\LeonRadio\config.json`.
 
