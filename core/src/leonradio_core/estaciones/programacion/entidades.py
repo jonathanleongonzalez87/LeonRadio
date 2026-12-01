@@ -24,4 +24,41 @@ GENERO = Entity(
     "genero", "genero", owner="programacion", label="Género", about="Estilo musical",
     fields=(Field("nombre", required=True), Field("nombre_norm", derived_from="nombre", unique=True)))
 
-ALL = (PIEZA, ARTISTA, ALBUM, GENERO)
+DAYPART = Entity(
+    "daypart", "daypart", owner="programacion", label="Franja del día", about="Tramo con nombre del día (Mañana, Tarde…)",
+    fields=(Field("nombre", required=True), Field("nombre_norm", derived_from="nombre", unique=True),
+            Field("desde", required=True, max_len=5), Field("hasta", required=True, max_len=5)))   # "HH:00"
+
+RELOJ = Entity(
+    "reloj", "reloj", owner="programacion", label="Reloj", about="Plantilla de una hora: qué suena y en qué orden",
+    fields=(Field("nombre", required=True), Field("nombre_norm", derived_from="nombre", unique=True),
+            Field("notas", max_len=2000)))
+
+CATEGORIA = Entity(
+    "categoria", "categoria", owner="programacion", label="Categoría", about="Grupo de música definido por criterios de la emisora",
+    fields=(Field("nombre", required=True), Field("nombre_norm", derived_from="nombre", unique=True),
+            Field("descripcion", max_len=2000)))
+
+CATEGORIA_CRITERIO = Entity(
+    "categoria_criterio", "categoria_criterio", owner="programacion", label="Criterio de categoría",
+    about="Una condición de una categoría (dimensión y valor)", title="valor",
+    fields=(Field("categoria_id", "int", ref="categoria", required=True), Field("dimension", required=True, max_len=40),
+            Field("valor", required=True, max_len=80)))
+
+RELOJ_ESPACIO = Entity(
+    "reloj_slot", "reloj_slot", owner="programacion", label="Espacio del reloj", about="Un renglón del reloj", title="etiqueta",
+    fields=(Field("reloj_id", "int", ref="reloj", required=True), Field("orden", "int", required=True),
+            Field("tipo", required=True, choices=("musica", "jingle", "pisador", "separador", "tanda", "mencion")),
+            Field("categoria_id", "int", ref="categoria"), Field("duracion_obj_s", "int", required=True),
+            Field("etiqueta", max_len=80)))
+
+PARRILLA = Entity(
+    "parrilla", "parrilla", owner="programacion", label="Parrilla", about="Qué reloj o programa va en cada franja y día",
+    title="dia_semana",
+    fields=(Field("dia_semana", "int", required=True),                 # 0 = lunes … 6 = domingo (date.weekday())
+            Field("daypart_id", "int", ref="daypart", required=True),
+            Field("reloj_id", "int", ref="reloj"), Field("programa_id", "int", ref="programa"),   # exactamente uno
+            Field("hora_desde", max_len=5), Field("hora_hasta", max_len=5),   # solo programas: "HH:00" dentro de la franja
+            Field("vigente_desde", "date", required=True), Field("vigente_hasta", "date"), Field("notas", max_len=2000)))
+
+ALL = (PIEZA, ARTISTA, ALBUM, GENERO, DAYPART, RELOJ, CATEGORIA, CATEGORIA_CRITERIO, RELOJ_ESPACIO, PARRILLA)

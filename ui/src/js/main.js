@@ -1,5 +1,5 @@
 import { bus, connectEvents, getEditors, getInfo, logout, pauseRealtime, resumeRealtime } from "./api.js";
-import { AreaManager, area, hasEditor, split, toggleBeside } from "./areas.js";
+import { AreaManager, area, hasEditor, mapTree, split, toggleBeside } from "./areas.js";
 import { ensureAccess, onLoggedIn, showLogin } from "./login.js";
 import { initMenus } from "./menus.js";
 
@@ -28,13 +28,20 @@ const defaults = () => ({
     { name: "Programación", tree: split("h",
         split("v", area("programacion"), area("varios"), 0.3),
         split("v", area("emision"), area("historial"), 0.62), 0.4) },
-    { name: "Dirección", tree: split("h", area("direccion"), area("historial"), 0.5) },
+    { name: "Dirección", tree: split("h", area("direccion.programas"), area("historial"), 0.5) },
     { name: "Producción", tree: split("h", area("produccion"), area("historial"), 0.5) },
   ],
 });
 
 let ws = store.get();
 if (!ws?.list?.length) ws = defaults();
+// Una sola vez: el workspace «Dirección» ya guardado abre en «Programas» en lugar del panel de resumen (lo demás no se toca).
+if (!(ws.migrado || []).includes("direccion-programas")) {
+  ws.list = ws.list.map((w) => (w.name === "Dirección" && w.tree
+    ? { ...w, tree: mapTree(w.tree, (n) => (n.editor === "direccion" ? { ...n, editor: "direccion.programas" } : n)) } : w));
+  ws.migrado = [...(ws.migrado || []), "direccion-programas"];
+  store.set(ws);
+}
 let mgr;
 
 // Barra de herramientas: lámparas-pulsador de las 4 listas auxiliares (se muestran junto a Emisión)

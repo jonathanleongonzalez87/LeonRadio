@@ -9,8 +9,9 @@ Estado: `existe` = ya está en el código; `pendiente` = por crear. El marco com
 | **Pieza** (asset) | Archivo de audio de la biblioteca (música, jingle, pisador, separador, cuña) | Programación | Al Aire, Producción | existe (`assets`) |
 | **Registro de emisión** | Qué sonó, cuándo y por dónde (historial) | Al Aire (se genera solo) | Programación, Producción, Dirección | existe (`playlog`, solo lectura en el marco) |
 | **Artista / Álbum / Género** | Catálogo musical | Programación | Al Aire, Dirección | existe (`artista`, `album`, `genero`) |
-| **Reloj / Parrilla / Franja** | Estructura horaria de la emisión | Programación | Al Aire, Dirección, Producción | pendiente |
-| **Programa** | Espacio con concepto, formato, estado y responsable (el horario es de la parrilla) | Dirección | todas | existe (`programa`) |
+| **Reloj / Parrilla / Franja** | Estructura horaria de la emisión: franjas del día, relojes de una hora con sus espacios y qué reloj va cada día y qué programas tienen su propio horario dentro de una franja | Programación | Al Aire, Dirección, Producción | existe (`daypart`, `reloj`, `reloj_slot`, `parrilla`) |
+| **Categoría de música** | Grupo de música con criterios que define cada emisora (década, género…; el espacio de un reloj apunta a una categoría) | Programación | Al Aire, Dirección | existe (`categoria`, `categoria_criterio`) |
+| **Programa** | Espacio con concepto, formato, estado y responsable (el horario es de la parrilla) | Dirección | todas | existe (`programa`; con color de la paleta; se edita en el panel «Programas» de Dirección, que también edita las personas) |
 | **Persona / Talento** | Locutores, productores, equipo (solo nombre, rol y notas) | Dirección | todas | existe (`persona`) |
 | **Invitado** | Persona que participa en un programa (solo nombre y notas) | Al Aire | Producción, Dirección | existe (`invitado`) |
 | **Escaleta / Guion** | Plan de un programa en emisión | Al Aire | Programación, Dirección | pendiente |

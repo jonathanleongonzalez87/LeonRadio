@@ -8,13 +8,15 @@ from ..panel import make_panel
 
 def register(host: sdk.Host) -> None:
     from ...entities import register_crud     # import tardío: db importa este paquete (ver db.py) antes que entities
-    from . import catalogo, entidades
+    from . import catalogo, entidades, panel_parrilla, parrilla
 
     sdk.register_editor(make_panel("programacion"))
     for entity in entidades.ALL:
         host.entities.declare(entity)
     register_crud(host, "programacion", ["artista", "album", "genero"])   # Pieza no: la escribe el escáner
     catalogo.register(host)
+    parrilla.register(host)
+    sdk.register_editor(panel_parrilla.ParrillaPanel)
     try:
         catalogo.sync(host)
     except Exception:  # noqa: BLE001 - sin vínculos el resto de la estación funciona; se reintenta con catalogo.sincronizar
