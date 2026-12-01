@@ -149,7 +149,26 @@ const NODES = {
     };
     n.rows.forEach((r, idx) => {
       const tr = el("tr");
-      r.forEach((c, i) => tr.append(el("td", nh.has(i) ? "nh" : "", c)));
+      r.forEach((c, i) => {
+        if (c && typeof c === "object" && Array.isArray(c.actions)) {     // celda de botones (Editar, Archivar…)
+          const td = el("td", "u-acts" + (nh.has(i) ? " nh" : ""));
+          c.actions.forEach((a) => {
+            const b = el("button", "u-btn sm", a.label);
+            b.type = "button";
+            b.addEventListener("click", (e) => { e.stopPropagation(); run(a.command, a.args || {}); });
+            td.append(b);
+          });
+          tr.append(td);
+        } else if (c && typeof c === "object" && typeof c.swatch === "string") {   // celda con muestra de color
+          const td = el("td", nh.has(i) ? "nh" : "");
+          const sw = el("span", "u-sw");
+          if (/^#[0-9a-fA-F]{6}$/.test(c.swatch)) sw.style.background = c.swatch;
+          td.append(sw, el("span", "u-sw-name", String(c.text ?? "")));
+          tr.append(td);
+        } else {
+          tr.append(el("td", nh.has(i) ? "nh" : "", c));
+        }
+      });
       const uid = fl ? fl.uids[idx] : null;
       if (uid) {
         if (uid === fl.selected) tr.classList.add("sel");
