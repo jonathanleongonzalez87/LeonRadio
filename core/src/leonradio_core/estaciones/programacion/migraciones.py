@@ -76,3 +76,10 @@ def m3_catalogo_musical(conn: sqlite3.Connection) -> None:
                 for r in conn.execute("SELECT id, COALESCE(artista_id, 0) AS a, titulo_norm FROM album")}
     conn.executemany("UPDATE assets SET album_id = ? WHERE id = ? AND album_id IS NULL",
                      [(album_id[(aid or 0, key)], rid) for rid, aid, key in per_row])
+
+
+def m7_analisis(conn: sqlite3.Connection) -> None:
+    """A1: versión del análisis de cada pieza (NULL = pendiente, -1 = no se pudo analizar)."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(assets)")}
+    if "analisis_v" not in cols:
+        conn.execute("ALTER TABLE assets ADD COLUMN analisis_v INTEGER")
