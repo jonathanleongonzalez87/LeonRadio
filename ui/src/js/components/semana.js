@@ -77,7 +77,7 @@ export function semana(props, ctx) {
     line.append(el("span", "sem-now-tag", hhmm(hoy.min)));
     cols[hoy.dia].append(line);
   }
-  if (!bloques.length) body.append(el("p", "sem-empty", "Aún no hay nada vigente hoy en la parrilla."));
+  if (!bloques.length) body.append(el("p", "sem-empty", "Esta semana aún no tiene nada en el horario."));
 
   sheet.append(head, body);
   wrap.append(sheet);

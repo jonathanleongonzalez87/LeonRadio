@@ -55,10 +55,17 @@ RELOJ_ESPACIO = Entity(
 PARRILLA = Entity(
     "parrilla", "parrilla", owner="programacion", label="Parrilla", about="Qué reloj o programa va en cada franja y día",
     title="dia_semana",
-    fields=(Field("dia_semana", "int", required=True),                 # 0 = lunes … 6 = domingo (date.weekday())
+    fields=(Field("semana_id", "int", ref="semana", required=True),     # la vigencia es de la semana (A4c-1)
+            Field("dia_semana", "int", required=True),                 # 0 = lunes … 6 = domingo (date.weekday())
             Field("daypart_id", "int", ref="daypart", required=True),
             Field("reloj_id", "int", ref="reloj"), Field("programa_id", "int", ref="programa"),   # exactamente uno
             Field("hora_desde", max_len=5), Field("hora_hasta", max_len=5),   # solo programas: "HH:00" dentro de la franja
+            Field("vigente_desde", "date", required=True), Field("vigente_hasta", "date"),   # legadas: no se leen (ver `semana`)
+            Field("notas", max_len=2000)))
+
+SEMANA = Entity(
+    "semana", "semana", owner="programacion", label="Semana", about="Plantilla de parrilla con nombre y vigencia",
+    fields=(Field("nombre", required=True), Field("nombre_norm", derived_from="nombre", unique=True),
             Field("vigente_desde", "date", required=True), Field("vigente_hasta", "date"), Field("notas", max_len=2000)))
 
-ALL = (PIEZA, ARTISTA, ALBUM, GENERO, DAYPART, RELOJ, CATEGORIA, CATEGORIA_CRITERIO, RELOJ_ESPACIO, PARRILLA)
+ALL = (PIEZA, ARTISTA, ALBUM, GENERO, DAYPART, RELOJ, CATEGORIA, CATEGORIA_CRITERIO, RELOJ_ESPACIO, SEMANA, PARRILLA)
