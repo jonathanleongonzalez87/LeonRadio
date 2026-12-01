@@ -647,6 +647,18 @@ def bloques_semana(filas: list[dict], dayparts: dict, relojes: dict, programas: 
     return sorted(reloj, key=clave) + sorted(programa, key=clave)
 
 
+def reloj_al_aire(host, reloj_id: int, cuando: datetime) -> dict | None:
+    """Función pura: si ese reloj es el que toca a `cuando` (reloj de la celda actual de la parrilla, no un programa),
+    devuelve {minuto, angulo} (minuto de la hora y grados en sentido horario desde las 12); si no, `None`."""
+    celda = celda_en(host, cuando)
+    if celda is None or celda["programa_id"] is not None or celda["reloj_id"] != reloj_id:
+        return None
+    tz = zona(host.config)
+    loc = (cuando.replace(tzinfo=tz) if tz else cuando.astimezone()) if cuando.tzinfo is None         else (cuando.astimezone(tz) if tz else cuando.astimezone())
+    seg = (loc.replace(microsecond=0) - loc.replace(minute=0, second=0, microsecond=0)).total_seconds()
+    return {"minuto": int(seg // 60), "angulo": seg * 360 / 3600}
+
+
 # Color de cada tipo de espacio en el reloj-torta: claves de la paleta del núcleo, distintos entre sí.
 COLOR_TIPO = {"musica": "naranja-tostado", "jingle": "mostaza", "pisador": "verde-oliva", "separador": "azul-polvo",
               "tanda": "borgona", "mencion": "lavanda-gris"}

@@ -239,6 +239,8 @@ class ParrillaPanel(sdk.Editor):
         ui.separator()
         ui.custom("reloj", **P.geometria_reloj(abierto["nombre"], [x for x in activos if x["reloj_id"] == abierto["id"]],
                                                d["por_id"]["categoria"]), command="parrilla.ver",
+                  al_aire=P.reloj_al_aire(_Anfitrion(ctx, d), abierto["id"], d["ahora"]),
+                  abierto=self._espacio_abierto(ctx, abierto["id"], d),
                   vacio_texto="Este reloj no tiene espacios. Agrega el primero con «Nuevo espacio».")
         ui.label(f"Espacios de «{abierto['nombre']}»", "title")
         self._formulario(ui, ctx, d, "slot")
@@ -270,6 +272,15 @@ class ParrillaPanel(sdk.Editor):
             rows.append([n, P.TIPOS[s["tipo"]], detalle, _mmss(s["duracion_obj_s"]), acc])
         ui.table(["N.º", "Tipo", "Detalle", "Duración objetivo", "Acciones"], rows, narrow_hide=[2])
         ui.label(f"{len(todos)} espacio{'s' if len(todos) != 1 else ''}", "muted")
+
+    @staticmethod
+    def _espacio_abierto(ctx: sdk.Context, reloj_id: int, d: dict) -> int | None:
+        """Id del espacio de este reloj que está abierto en edición (borrador `parrilla.sel`), o `None`."""
+        sel = ctx.state.get("parrilla.sel")
+        if not sel or sel.get("entidad") != "slot" or sel.get("id") is None or sel.get("archivar"):
+            return None
+        fila = next((s for s in d["reloj_slot"] if s["id"] == sel["id"]), None)
+        return fila["id"] if fila and fila["reloj_id"] == reloj_id and not fila["archived"] else None
 
     # -- pestaña Franjas -------------------------------------------------------------------------------------------------------
     def _pestana_daypart(self, ui: UI, ctx: sdk.Context, d: dict) -> None:
