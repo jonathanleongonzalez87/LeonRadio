@@ -61,6 +61,37 @@ def bus_of(deck_name: str) -> str:
     return "main" if deck_name == "emision" else deck_name
 
 
+class BandDucker:
+    """Ducking por banda: baja solo la zona de la voz (300 Hz a 3 kHz) de la música; graves y agudos no se tocan.
+
+    Filtro FIR de fase lineal (`TAPS` muestras). La mezcla se retrasa `TAPS // 2` muestras (≈4 ms) para que la banda
+    filtrada y la mezcla completa queden alineadas; no hay estado entre bloques salvo esa cola.
+    """
+
+    TAPS = 383
+    LOW_HZ, HIGH_HZ = 300.0, 3000.0
+
+    def __init__(self) -> None:
+        n = np.arange(self.TAPS) - (self.TAPS - 1) / 2
+
+        def lowpass(fc: float) -> np.ndarray:
+            return 2 * fc / SR * np.sinc(2 * fc / SR * n)
+
+        self.h = ((lowpass(self.HIGH_HZ) - lowpass(self.LOW_HZ)) * np.hamming(self.TAPS)).astype(np.float32)
+        self.tail = np.zeros((self.TAPS - 1, 2), np.float32)
+
+    def process(self, x: np.ndarray, gain: np.ndarray) -> np.ndarray:
+        """`gain`: (frames,) ganancia de la banda (1 = sin ducking, 0,3 = -10 dB). Devuelve la mezcla retrasada."""
+        ext = np.concatenate((self.tail, x))
+        self.tail = ext[-(self.TAPS - 1):].copy()
+        half = (self.TAPS - 1) // 2
+        delayed = ext[half:half + len(x)]
+        if float(gain.min()) > 0.999:                 # sin ducking: solo el retraso, sin filtrar
+            return delayed.copy()
+        band = np.stack([np.convolve(ext[:, c], self.h, "valid") for c in (0, 1)], axis=1)
+        return delayed - (1.0 - gain)[:, None] * band
+
+
 class Engine:
     def __init__(self, crossfade_ms: int = 3000, master: float = 0.9, threaded: bool = False) -> None:
         self.lock = threading.RLock()
@@ -71,6 +102,9 @@ class Engine:
         self.taps: list = []                                     # escuchan la mezcla principal (streaming)
         self.crossfade_ms, self.master, self.threaded = crossfade_ms, master, threaded
         self._duck = 1.0
+        self.duck_fusion_s = 2.0                                 # la música vuelve a su nivel tantos segundos ANTES de que termine la voz (0 = al terminar)
+        self.duck_mode = "completo"                              # "completo" baja toda la música; "voz", solo la banda de la voz
+        self._bands: dict = {}                                   # un BandDucker por combinación de buses (su cola es propia)
         self._cache: dict[str, Source] = {}
         self._loading: set[str] = set()
         self._errors: dict[str, str] = {}
@@ -164,6 +198,19 @@ class Engine:
                 self.notes.append(("voice", "end", {"voice": v, "status": "interrupted", "at": time.time()}))
         return bool(hit)
 
+    def _release_at(self, v: Voice) -> int:
+        """Fotograma desde el que la voz deja de bajar la música: `duck_fusion_s` antes de su final, pero nunca antes de la mitad."""
+        dur = v.source.duration_frames
+        if not dur or not self.duck_fusion_s:
+            return 1 << 62                                  # sin fin conocido o sin fusión: baja hasta que termine
+        return max(dur - int(self.duck_fusion_s * SR), dur // 2)
+
+    def voice_remaining(self) -> dict[int, int]:
+        """Milisegundos que le quedan a cada voz de la botonera que suena (por id de la pieza)."""
+        with self.lock:
+            return {v.item["id"]: max(0, int((v.source.duration_frames - v.pos) * 1000 / SR))
+                    for v in self.voices if v.item.get("id") is not None and v.source.duration_frames}
+
     def active_voice_ids(self) -> list[int]:
         with self.lock:
             return sorted({v.item["id"] for v in self.voices if v.item.get("id") is not None})
@@ -180,10 +227,15 @@ class Engine:
                     mix += d.render(frames)
             if every or "cart" in buses:
                 # ducking: la música baja mientras suena una voz que lo pide (ataque rápido, liberación lenta)
-                want = min((10 ** (v.duck_db / 20) for v in self.voices if v.duck_db), default=1.0)
+                want = min((10 ** (v.duck_db / 20) for v in self.voices if v.duck_db and v.pos < self._release_at(v)), default=1.0)
                 tau = 0.12 if want < self._duck else 0.5
                 new = want + (self._duck - want) * float(np.exp(-(frames / SR) / tau))
-                mix *= np.linspace(self._duck, new, frames, endpoint=False, dtype=np.float32)[:, None]
+                ramp = np.linspace(self._duck, new, frames, endpoint=False, dtype=np.float32)
+                if self.duck_mode == "voz":
+                    key = None if buses is None else frozenset(buses)
+                    mix = self._bands.setdefault(key, BandDucker()).process(mix, ramp)
+                else:
+                    mix *= ramp[:, None]
                 self._duck = new
                 for v in list(self.voices):
                     blk = v.source.read(frames)

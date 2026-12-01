@@ -122,6 +122,7 @@ def test_pause_resume_freezes_position_without_click():
 
 def test_ducking_lowers_music_while_a_voice_plays_then_recovers():
     eng, deck = make(value=0.4)
+    eng.duck_fusion_s = 0                                                 # aquí se prueba el bajón en sí, sin fusión
     deck.add(item("Musica", 30)); deck.play()
     run(eng, 1)
     eng.fire(item("Pisador", 1, "pisador"), duck_db=-12.0)
