@@ -3,7 +3,9 @@
 Automatizador de radio con experiencia de estación vintage, hecho para 2026.
 Estación de prueba: **RRC – Rockland Radio Colombia** (https://rocklandradio.co/).
 
-## Versión 0.3.0
+## Versión 0.3.1
+
+Novedades de la 0.3.1: las estaciones abren con un diseño inicial pensado para el trabajo diario (por ejemplo, Programación con la Parrilla a la vista) y los pantallazos del README se regeneraron con él.
 
 Novedades de la 0.3.0: la estación **Programación** estrena su **Parrilla** (hoja semanal de 24 h × 7 días, relojes de una hora con reloj-cronómetro, franjas y categorías), y **Dirección** estrena el panel **Programas** (con color de una paleta armónica con la marca). Ver «Parrilla, relojes y programas» más abajo.
 
