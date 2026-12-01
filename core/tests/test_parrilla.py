@@ -136,7 +136,7 @@ DATOS = ["daypart.crear", "daypart.editar", "daypart.archivar", "daypart.restaur
          "categoria.editar", "categoria.archivar", "categoria.restaurar", "categoria.criterio_agregar",
          "categoria.criterio_quitar", "parrilla.campo", "parrilla.guardar", "parrilla.criterio", "semana.crear", "semana.editar",
          "semana.archivar", "semana.restaurar", "horario.ajustar", "horario.quitar", "parrilla.horario_aplicar",
-         "parrilla.horario_quitar"]
+         "parrilla.horario_quitar", "parrilla.hora_reloj"]
 NORMAL = ["parrilla.ver", "parrilla.abrir", "parrilla.cerrar", "parrilla.archivados", "parrilla.semana",
           "parrilla.horario_campo"]
 
