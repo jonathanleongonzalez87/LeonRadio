@@ -5,6 +5,9 @@ import { cartwall } from "./cartwall.js";
 import { eventList } from "./event-list.js";
 import { fmDial } from "./fm-dial.js";
 import { monitors } from "./monitors.js";
+import { muestras } from "./muestras.js";
+import { reloj } from "./reloj.js";
+import { semana } from "./semana.js";
 import { tagCard } from "./tag-card.js";
 import { transportDeck } from "./transport-deck.js";
 import { webBrowser } from "./web-browser.js";
@@ -18,6 +21,9 @@ export const COMPONENTS = {
   "event-list": eventList,
   "tag-card": tagCard,
   monitors,
+  semana,
+  reloj,
+  muestras,
   "web-browser": webBrowser,
   "transport-deck": transportDeck,
 };

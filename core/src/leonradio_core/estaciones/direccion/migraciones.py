@@ -15,3 +15,9 @@ def m5_programa_y_persona(conn: sqlite3.Connection) -> None:
         responsable_id INTEGER REFERENCES persona(id), {std})""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_persona_nombre ON persona(nombre_norm, id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_programa_responsable ON programa(responsable_id)")
+
+
+def m10_color_programa(conn: sqlite3.Connection) -> None:
+    """Color elegido para el programa (clave de la paleta del núcleo; NULL = automático). Solo agrega una columna."""
+    if "color" not in {r["name"] for r in conn.execute("PRAGMA table_info(programa)")}:
+        conn.execute("ALTER TABLE programa ADD COLUMN color TEXT")

@@ -3,7 +3,10 @@
 Automatizador de radio con experiencia de estación vintage, hecho para 2026.
 Estación de prueba: **RRC – Rockland Radio Colombia** (https://rocklandradio.co/).
 
-## Versión 0.2.3
+## Versión 0.3.0
+
+Novedades de la 0.3.0: la estación **Programación** estrena su **Parrilla** (hoja semanal de 24 h × 7 días, relojes de una hora con reloj-cronómetro, franjas y categorías), y **Dirección** estrena el panel **Programas** (con color de una paleta armónica con la marca). Ver «Parrilla, relojes y programas» más abajo.
+
 
 Novedades de la 0.2.3: pestaña **Mezcla** en Preferencias (ducking por banda de voz y fusión antes del final del pisador), cuenta regresiva en la Botonera, análisis de loudness e intro/salida en segundo plano y las entidades Persona, Programa e Invitado.
 
@@ -40,11 +43,26 @@ Plataforma de gestión de una emisora con **audio real** (WASAPI), listas de fic
 
 ![Workspace Aire, tema claro](docs/img/aire-claro.png)
 
-**Las cuatro estaciones**: la barra superior tiene una pestaña por estación de trabajo —**Al Aire**, **Programación**, **Dirección** y **Producción**—, cada una con su diseño de paneles. Comparten la misma información y los paneles comunes (Historial, Metadatos…); Programación, Dirección y Producción tienen su panel de resumen y crecerán por separado (ver [docs/estaciones.md](docs/estaciones.md)). Las áreas se dividen, unen y redimensionan, y cada una cambia de editor desde su menú en columnas.
+**Las cuatro estaciones**: la barra superior tiene una pestaña por estación de trabajo —**Al Aire**, **Programación**, **Dirección** y **Producción**—, cada una con su diseño de paneles. Comparten la misma información y los paneles comunes (Historial, Metadatos…); cada una crece por separado con sus propios paneles: Programación (Parrilla), Dirección (Programas) y Producción (Comercial); ver [docs/estaciones.md](docs/estaciones.md). Las áreas se dividen, unen y redimensionan, y cada una cambia de editor desde su menú en columnas.
 
 ![Estación Programación](docs/img/programacion.png)
 
 ![Estación Producción](docs/img/produccion.png)
+
+### Parrilla, relojes y programas
+La **Parrilla** (estación Programación) es la hoja semanal de la emisora, en estilo de papelería vintage: franjas del día (Madrugada, Mañana, Tarde y Noche), el reloj base de cada franja y los programas con su horario dentro de ella. El día de hoy se marca con un sello «AHORA».
+
+![Parrilla: hoja Semana](docs/img/parrilla-semana.png)
+
+Un **reloj** es la plantilla de una hora (música, pisadores, separadores, jingles, tandas…). Se ve como un cronómetro: cada espacio es una cuña proporcional a su duración, la aguja naranja marca el minuto cuando ese reloj está al aire, y al pasar el ratón por una cuña se resalta su fila de la leyenda.
+
+![Parrilla: reloj de una hora](docs/img/parrilla-reloj.png)
+
+Los **programas** los define Dirección (panel «Programas»): nombre, formato, estado, responsable y un color de una paleta de 20 tonos. La Parrilla solo los usa por referencia.
+
+![Dirección: programas](docs/img/direccion-programas.png)
+
+Los pantallazos de esta sección se regeneran con `tools/screenshots_parrilla.py` (ver el encabezado del script).
 
 **En el teléfono**: en pantallas estrechas las áreas se apilan, la página se desplaza, los botones son táctiles y las tablas ocultan columnas secundarias.
 
