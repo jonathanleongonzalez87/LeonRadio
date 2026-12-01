@@ -4,17 +4,19 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from ... import sdk
+from ... import paleta, sdk
 from ...entities import norm
 from ...uischema import UI
-from . import dimensiones
+from . import dimensiones, momentos
 from . import parrilla as P
 
-PESTANAS = (("semana", "Semana"), ("reloj", "Relojes"), ("daypart", "Franjas"), ("categoria", "Categorías"))
+PESTANAS = (("semana", "Semana"), ("reloj", "Relojes"), ("daypart", "Franjas"), ("categoria", "Categorías"),
+            ("momento", "Momentos"))
 NUEVO = {"daypart": "Nueva franja", "reloj": "Nuevo reloj", "slot": "Nuevo espacio", "parrilla": "Nueva asignación",
-         "categoria": "Nueva categoría", "semana": "Nueva semana"}
+         "categoria": "Nueva categoría", "semana": "Nueva semana", "momento": "Nuevo momento"}
 SIN_ARCHIVADOS = {"daypart": "No hay franjas archivadas.", "reloj": "No hay relojes archivados.",
-                  "categoria": "No hay categorías archivadas.", "parrilla": "No hay asignaciones archivadas."}
+                  "categoria": "No hay categorías archivadas.", "parrilla": "No hay asignaciones archivadas.",
+                  "momento": "No hay momentos archivados."}
 DIAS_CORTOS = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
 ERROR = "No se pudo cargar la parrilla. Vuelve a intentarlo; si sigue igual, avisa a quien administra la plataforma."
 
@@ -26,8 +28,9 @@ def _mmss(s: int) -> str:
 def _leer(ctx: sdk.Context) -> dict:
     ents = ctx.entities
     d = {e: P.todas(ents, e, include_archived=True)
-         for e in ("semana", "daypart", "reloj", "reloj_slot", "parrilla", "parrilla_hora", "categoria", "categoria_criterio", "programa")}
-    d["por_id"] = {e: {r["id"]: r for r in d[e]} for e in ("semana", "daypart", "reloj", "categoria", "programa")}
+         for e in ("semana", "daypart", "reloj", "reloj_slot", "parrilla", "parrilla_hora", "categoria", "categoria_criterio", "programa",
+                                                                "momento")}
+    d["por_id"] = {e: {r["id"]: r for r in d[e]} for e in ("semana", "daypart", "reloj", "categoria", "programa", "momento")}
     d["horarios"] = P.horarios_de(ents)                   # ajustes por día de las franjas: {(franja, día): fila}
     d["sueltas"] = {}                                     # relojes de horas sueltas de filas activas: {fila: {hora: reloj}}
     for h in d["parrilla_hora"]:
@@ -75,7 +78,7 @@ class ParrillaPanel(sdk.Editor):
     def _avisos(ui: UI, ctx: sdk.Context, clave: str) -> None:
         st = ctx.state
         propias = {"semana": ("parrilla", "semana"), "reloj": ("reloj", "slot"), "daypart": ("daypart",),
-                   "categoria": ("categoria",)}[clave]
+                   "categoria": ("categoria",), "momento": ("momento",)}[clave]
         if st.get("parrilla.aviso_de") in (*propias, None):
             if st.get("parrilla.aviso"):
                 ui.label(st["parrilla.aviso"], "warn")
@@ -123,6 +126,8 @@ class ParrillaPanel(sdk.Editor):
             ui.label("¿No está el programa? Créalo en Dirección ▸ Programas.", "muted")
         if e == "categoria" and fila is not None:
             self._criterios(ui, ctx, d, fila)
+        if e == "momento":
+            self._color_momento(ui, d, fila, valores)
         ui.label("Rellena los campos y pulsa «Guardar»." if borrador is not None
                  else "Los cambios se guardan al salir de cada campo.", "muted")
         with ui.row():
@@ -131,6 +136,23 @@ class ParrillaPanel(sdk.Editor):
                 ui.button("Cancelar", "parrilla.cerrar")
             else:
                 ui.button("Cerrar", "parrilla.cerrar")
+
+    @staticmethod
+    def _color_momento(ui: UI, d: dict, fila: dict | None, valores: dict) -> None:
+        clave = valores.get("color") or ""
+        clave = clave if clave in paleta.CLAVES else ""
+        ui.label("Color", "muted")
+        ui.custom("muestras", colores=paleta.como_lista(), actual=clave, command="parrilla.color", sin_color="Sin color (automático)")
+        otros = sorted(m["nombre"] for m in d["momento"] if m["color"] == clave and clave and (fila is None or m["id"] != fila["id"])
+                       and not m["archived"])
+        if otros:
+            ui.label(f"Ya lo usa «{otros[0]}»" + (f" y {len(otros) - 1} más" if len(otros) > 1 else "") +
+                     ": puedes repetirlo, pero costará distinguirlos en el reloj.", "muted")
+        elif not clave:
+            ui.label("Sin color elegido se usa uno automático, siempre el mismo para este momento.", "muted")
+        ui.label("Pieza de la biblioteca: elige una pieza según su tipo. Hueco comercial: lo llena la tanda. Nota para el locutor: "
+                 "una indicación que lee al aire. Marcador: ocupa su tiempo sin audio.", "muted")
+        ui.label("«Protegido» garantiza la posición: no se mueve, no se recorta y no se mezcla en la tanda.", "muted")
 
     @staticmethod
     def _titulo(e: str, fila: dict) -> str:
@@ -164,7 +186,8 @@ class ParrillaPanel(sdk.Editor):
                           key=lambda x: (x["orden"], x["id"]))
         n = next((i for i, x in enumerate(hermanos, 1) if x["id"] == fila["id"]), None)
         cat = ctx.entities.get("categoria", fila["categoria_id"])["nombre"] if fila["categoria_id"] else None
-        detalle = " · ".join(x for x in (P.TIPOS[fila["tipo"]], cat or fila["etiqueta"]) if x)
+        mom = ctx.entities.get("momento", fila["momento_id"]) if fila.get("momento_id") else None
+        detalle = " · ".join(x for x in (mom["nombre"] if mom else P.TIPOS[fila["tipo"]], cat or fila["etiqueta"]) if x)
         return f"el espacio {n} ({detalle})" if n else f"el espacio ({detalle})"
 
     # -- pestaña Semana ----------------------------------------------------------------------------------------------------
@@ -305,7 +328,7 @@ class ParrillaPanel(sdk.Editor):
             return
         ui.separator()
         ui.custom("reloj", **P.geometria_reloj(abierto["nombre"], [x for x in activos if x["reloj_id"] == abierto["id"]],
-                                               d["por_id"]["categoria"]), command="parrilla.ver",
+                                               d["por_id"]["categoria"], d["por_id"]["momento"]), command="parrilla.ver",
                   al_aire=P.reloj_al_aire(_Anfitrion(ctx, d), abierto["id"], d["ahora"]),
                   abierto=self._espacio_abierto(ctx, abierto["id"], d),
                   vacio_texto="Este reloj no tiene espacios. Agrega el primero con «Nuevo espacio».")
@@ -336,7 +359,9 @@ class ParrillaPanel(sdk.Editor):
                 botones += [("Editar", "parrilla.ver", {"entidad": "slot", "id": s["id"]}),
                             ("Archivar", "parrilla.ver", {"entidad": "slot", "id": s["id"], "archivar": True})]
                 acc = UI.actions(*botones)
-            rows.append([n, P.TIPOS[s["tipo"]], detalle, _mmss(s["duracion_obj_s"]), acc])
+            mom = d["por_id"]["momento"].get(s["momento_id"]) if s["momento_id"] else None
+            tipo = P.TIPOS[s["tipo"]] if mom is None else mom["nombre"] + (" · protegido" if mom["protegido"] else "")
+            rows.append([n, tipo, detalle, _mmss(s["duracion_obj_s"]), acc])
         ui.table(["N.º", "Tipo", "Detalle", "Duración objetivo", "Acciones"], rows, narrow_hide=[2])
         ui.label(f"{len(todos)} espacio{'s' if len(todos) != 1 else ''}", "muted")
 
@@ -438,6 +463,28 @@ class ParrillaPanel(sdk.Editor):
             _texto("", "criterio_valor", "Valor", borrador.get("criterio_valor", ""), "Por ejemplo 80s o el nombre de un género")])
         ui.button("Agregar criterio", "parrilla.criterio")
 
+    # -- pestaña Momentos ----------------------------------------------------------------------------------------------------------
+    def _pestana_momento(self, ui: UI, ctx: sdk.Context, d: dict) -> None:
+        archivados = self._botones(ui, ctx, "momento")
+        self._formulario(ui, ctx, d, "momento")
+        filas = sorted((r for r in d["momento"] if bool(r["archived"]) == archivados), key=lambda r: (norm(r["nombre"]), r["id"]))
+        if not filas:
+            ui.label(SIN_ARCHIVADOS["momento"] if archivados else
+                     "Aún no hay momentos. Crea el primero con «Nuevo momento»: un momento es un tipo de espacio del reloj "
+                     "(tanda, cuña, mención…).", "muted")
+            return
+        rows = []
+        for r in filas:
+            clave = r["color"] if r["color"] in paleta.CLAVES else None
+            comp = momentos.COMPORTAMIENTOS.get(r["comportamiento"], "—")
+            if r["kind"] in momentos.KINDS:
+                comp += f" · {momentos.KINDS[r['kind']]}"
+            rows.append([{"swatch": paleta.hex_efectivo(clave, r["id"]), "text": paleta.nombre_de(clave) if clave else "Automático"},
+                         r["nombre"], comp, _mmss(r["duracion_defecto_s"]) if r["duracion_defecto_s"] else "—",
+                         "Sí" if r["protegido"] else "—", self._acciones("momento", r, archivados)])
+        ui.table(["Color", "Momento", "Comportamiento", "Duración", "Protegido", "Acciones"], rows, narrow_hide=[2, 3])
+        ui.label(f"{len(filas)} momento{'s' if len(filas) != 1 else ''}", "muted")
+
     # -- formularios -------------------------------------------------------------------------------------------------------------
     def _valores(self, d: dict, e: str, fila: dict) -> dict:
         if e == "daypart":
@@ -450,9 +497,16 @@ class ParrillaPanel(sdk.Editor):
             return {"nombre": fila["nombre"], "vigente_desde": P.fecha_corta(fila["vigente_desde"]),
                     "vigente_hasta": P.fecha_corta(fila["vigente_hasta"]) if fila["vigente_hasta"] else "",
                     "notas": fila["notas"] or ""}
+        if e == "momento":
+            return {"nombre": fila["nombre"], "descripcion": fila["descripcion"] or "",
+                    "comportamiento": momentos.COMPORTAMIENTOS[fila["comportamiento"]],
+                    "kind": momentos.KINDS.get(fila["kind"], ""),
+                    "duracion_defecto_s": _mmss(fila["duracion_defecto_s"]) if fila["duracion_defecto_s"] else "",
+                    "protegido": momentos.PROTEGIDO[1 if fila["protegido"] else 0], "color": fila["color"] or ""}
         if e == "slot":
             cat = d["por_id"]["categoria"].get(fila["categoria_id"]) if fila["categoria_id"] else None
-            return {"tipo": P.TIPOS[fila["tipo"]], "categoria_id": cat["nombre"] if cat else "",
+            mom = d["por_id"]["momento"].get(fila["momento_id"]) if fila["momento_id"] else None
+            return {"momento": self._nombre(d, "momento", mom["id"]) if mom else P.TIPOS[fila["tipo"]], "categoria_id": cat["nombre"] if cat else "",
                     "duracion_obj_s": _mmss(fila["duracion_obj_s"]), "etiqueta": fila["etiqueta"] or ""}
         dp = d["por_id"]["daypart"].get(fila["daypart_id"])
         return {"dias": P.DIAS[fila["dia_semana"]].capitalize(), "daypart_id": self._op_franja(dp) if dp else "",
@@ -496,14 +550,35 @@ class ParrillaPanel(sdk.Editor):
         return [_texto("", "nombre", "Nombre", v.get("nombre", ""), "Por ejemplo Rock de los 80"),
                 _texto("", "descripcion", "Descripción", v.get("descripcion", ""), "Opcional")]
 
+    def _campos_momento(self, d: dict, v: dict) -> list[dict]:
+        comp = v.get("comportamiento") or "(elige el comportamiento)"
+        campos = [_texto("", "nombre", "Nombre", v.get("nombre", ""), "Por ejemplo Cuña protegida"),
+                  _texto("", "descripcion", "Descripción", v.get("descripcion", ""), "Opcional. Sin datos personales"),
+                  _select("comportamiento", "Comportamiento", comp,
+                          ["(elige el comportamiento)", *momentos.COMPORTAMIENTOS.values()])]
+        if comp == momentos.COMPORTAMIENTOS["biblioteca"]:
+            campos.append(_select("kind", "Tipo de pieza", v.get("kind") or "(elige el tipo de pieza)",
+                                  ["(elige el tipo de pieza)", *momentos.KINDS.values()]))
+        campos.append(_texto("", "duracion_defecto_s", "Duración típica (mm:ss)", v.get("duracion_defecto_s", ""),
+                             "Opcional, por ejemplo 0:30"))
+        if comp != momentos.COMPORTAMIENTOS["hueco"]:
+            campos.append(_select("protegido", "Protegido", v.get("protegido") or momentos.PROTEGIDO[0], list(momentos.PROTEGIDO)))
+        return campos
+
     def _campos_slot(self, d: dict, v: dict) -> list[dict]:
         cats = sorted((c["nombre"] for c in d["categoria"] if not c["archived"]), key=norm)
+        moms = sorted((m for m in d["momento"] if not m["archived"]), key=lambda m: (norm(m["nombre"]), m["id"]))
         dur = v.get("duracion_obj_s", "")
-        return [_select("tipo", "Tipo", v.get("tipo") or "(elige el tipo)", ["(elige el tipo)", *P.TIPOS.values()]),
+        elegido = v.get("momento") or ""
+        elegido = "" if elegido.startswith("(") else elegido
+        mom = next((m for m in moms if m["nombre"] == elegido), None)
+        tipico = f"Vacío = lo típico del momento ({_mmss(mom['duracion_defecto_s'])})" if mom and mom["duracion_defecto_s"] else \
+            "Por ejemplo 3:30"
+        return [_select("momento", "Momento", elegido or "(elige el momento)",
+                        [*([] if elegido else ["(elige el momento)"]), "Música", *(m["nombre"] for m in moms)]),
                 _select("categoria_id", "Categoría de música", v.get("categoria_id") or "(sin categoría)",
                         ["(sin categoría)", *cats]),
-                _texto("", "duracion_obj_s", "Duración (mm:ss)", "" if dur in (None, 0) else dur,
-                       "Por ejemplo 3:30"),
+                _texto("", "duracion_obj_s", "Duración (mm:ss)", "" if dur in (None, 0) else dur, tipico),
                 _texto("", "etiqueta", "Etiqueta", v.get("etiqueta", ""), "Opcional, hasta 80 caracteres")]
 
     def _campos_parrilla(self, d: dict, v: dict) -> list[dict]:

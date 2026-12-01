@@ -1,5 +1,6 @@
 """Entidades de Programación: el catálogo musical y la pieza."""
 
+from ... import paleta
 from ...entities import Entity, Field
 
 PIEZA = Entity(
@@ -45,10 +46,21 @@ CATEGORIA_CRITERIO = Entity(
     fields=(Field("categoria_id", "int", ref="categoria", required=True), Field("dimension", required=True, max_len=40),
             Field("valor", required=True, max_len=80)))
 
+MOMENTO = Entity(
+    "momento", "momento", owner="programacion", label="Momento",
+    about="Tipo de espacio del reloj definido por la emisora (tanda, cápsula, cuña protegida…)",
+    fields=(Field("nombre", required=True, max_len=80), Field("nombre_norm", derived_from="nombre", unique=True),
+            Field("descripcion", max_len=2000),
+            Field("comportamiento", required=True, choices=("biblioteca", "hueco", "nota", "marcador")),
+            Field("kind", choices=("jingle", "pisador", "separador", "spot", "voice", "effect", "other")),
+            Field("color", choices=paleta.CLAVES, max_len=30),
+            Field("duracion_defecto_s", "int"), Field("protegido", "bool")))
+
 RELOJ_ESPACIO = Entity(
     "reloj_slot", "reloj_slot", owner="programacion", label="Espacio del reloj", about="Un renglón del reloj", title="etiqueta",
     fields=(Field("reloj_id", "int", ref="reloj", required=True), Field("orden", "int", required=True),
             Field("tipo", required=True, choices=("musica", "jingle", "pisador", "separador", "tanda", "mencion")),
+            Field("momento_id", "int", ref="momento"),      # NULL = espacio de antes de A4d-1 o música; si hay momento, manda él
             Field("categoria_id", "int", ref="categoria"), Field("duracion_obj_s", "int", required=True),
             Field("etiqueta", max_len=80)))
 
@@ -82,5 +94,5 @@ DAYPART_HORARIO = Entity(
     fields=(Field("daypart_id", "int", ref="daypart", required=True), Field("dia_semana", "int", required=True),
             Field("desde", required=True, max_len=5), Field("hasta", required=True, max_len=5)))   # "HH:00"
 
-ALL = (PIEZA, ARTISTA, ALBUM, GENERO, DAYPART, DAYPART_HORARIO, RELOJ, CATEGORIA, CATEGORIA_CRITERIO, RELOJ_ESPACIO, SEMANA,
-       PARRILLA, PARRILLA_HORA)
+ALL = (PIEZA, ARTISTA, ALBUM, GENERO, DAYPART, DAYPART_HORARIO, RELOJ, CATEGORIA, CATEGORIA_CRITERIO, MOMENTO, RELOJ_ESPACIO,
+       SEMANA, PARRILLA, PARRILLA_HORA)

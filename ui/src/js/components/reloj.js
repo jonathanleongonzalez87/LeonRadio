@@ -3,7 +3,8 @@
 // de minutos y números grandes, anillo de cuñas (una por espacio, proporcional a su duración, en sentido horario desde las 12)
 // y una subesfera central con el nombre y el total. La geometría la calcula Python; aquí solo se dibuja.
 // Props (JSON, no de confianza: setAttribute/textContent y números/hex validados):
-//   nombre, total_s, texto_total, cunas [{id, n, tipo_nombre, categoria, etiqueta, ang_desde, ang_hasta, rango, dur, color, tinta}],
+//   nombre, total_s, texto_total, cunas [{id, n, tipo_nombre (el nombre del momento, o la etiqueta del tipo), protegido (bool), categoria,
+//   etiqueta, ang_desde, ang_hasta, rango, dur, color, tinta}],
 //   vacio {ang_desde, ang_hasta, texto} | null, sobran_s, texto_sobran, al_aire {minuto, angulo} | null, abierto (id del espacio
 //   abierto en edición) | null, command, vacio_texto
 import { runCommand } from "../api.js";
@@ -135,15 +136,15 @@ export function reloj(props, ctx) {
   };
   const cunas = (Array.isArray(props.cunas) ? props.cunas : []).map((c) => ({
     id: Number.isInteger(c?.id) ? c.id : null, n: num(c?.n, 0, 9999), a0: num(c?.ang_desde, 0, 360), a1: num(c?.ang_hasta, 0, 360),
-    tipo: String(c?.tipo_nombre ?? ""), cat: String(c?.categoria ?? ""), etq: String(c?.etiqueta ?? ""),
+    tipo: String(c?.tipo_nombre ?? ""), prot: c?.protegido === true, cat: String(c?.categoria ?? ""), etq: String(c?.etiqueta ?? ""),
     rango: String(c?.rango ?? ""), dur: String(c?.dur ?? ""), color: HEX.test(c?.color) ? c.color : "#6B625A", claro: c?.tinta === "claro",
   })).filter((c) => c.a1 > c.a0);
   const legend = el("div", "rel-leyenda");
   const par = (g, row, on) => { g.classList.toggle("hov", on); row.classList.toggle("hov", on); svg.classList.toggle("dim", on); };
   cunas.forEach((c) => {
     const sel = c.id !== null && c.id === abierto;
-    const descr = [`Espacio ${c.n}`, c.tipo, c.cat, c.etq, `${c.rango} (${c.dur})`].filter(Boolean).join(" · ");
-    const g = sv("g", { class: `rel-cuna${sel ? " sel" : ""}`, role: "button", tabindex: 0, "aria-label": descr, "aria-pressed": sel });
+    const descr = [`Espacio ${c.n}`, c.tipo, c.prot ? "protegido" : "", c.cat, c.etq, `${c.rango} (${c.dur})`].filter(Boolean).join(" · ");
+    const g = sv("g", { class: `rel-cuna${sel ? " sel" : ""}${c.prot ? " rel-prot" : ""}`, role: "button", tabindex: 0, "aria-label": descr, "aria-pressed": sel });
     if (sel) g.setAttribute("aria-current", "true");
     g.append(sv("title", {}, descr), sv("path", { d: cuna(c.a0, c.a1), fill: c.color, "fill-opacity": 0.85, class: "rel-fill" }));
     if (c.cat) g.append(sv("path", { d: cuna(c.a0, c.a1), fill: `url(#${uid}h)`, class: "rel-hatch" }));   // rayado = tiene categoría
@@ -169,7 +170,7 @@ export function reloj(props, ctx) {
     row.addEventListener("blur", () => par(g, row, false));
     svg.append(g);
     const sw = el("span", "rel-sw"); sw.style.background = c.color;
-    row.append(sw, el("span", "rel-fila-txt", [`${c.n}`, c.tipo, c.cat || c.etq, c.rango, c.dur].filter(Boolean).join(" · ")));
+    row.append(sw, el("span", "rel-fila-txt", [`${c.n}`, c.tipo, c.prot ? "protegido" : "", c.cat || c.etq, c.rango, c.dur].filter(Boolean).join(" · ")));
     legend.append(row);
   });
   const vacio = props.vacio && typeof props.vacio === "object" ? props.vacio : null;
