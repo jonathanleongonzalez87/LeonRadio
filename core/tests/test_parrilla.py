@@ -135,12 +135,14 @@ DATOS = ["daypart.crear", "daypart.editar", "daypart.archivar", "daypart.restaur
          "parrilla.crear", "parrilla.editar", "parrilla.archivar", "parrilla.restaurar", "categoria.crear",
          "categoria.editar", "categoria.archivar", "categoria.restaurar", "categoria.criterio_agregar",
          "categoria.criterio_quitar", "parrilla.campo", "parrilla.guardar", "parrilla.criterio", "semana.crear", "semana.editar",
-         "semana.archivar", "semana.restaurar"]
-NORMAL = ["parrilla.ver", "parrilla.abrir", "parrilla.cerrar", "parrilla.archivados", "parrilla.semana"]
+         "semana.archivar", "semana.restaurar", "horario.ajustar", "horario.quitar", "parrilla.horario_aplicar",
+         "parrilla.horario_quitar"]
+NORMAL = ["parrilla.ver", "parrilla.abrir", "parrilla.cerrar", "parrilla.archivados", "parrilla.semana",
+          "parrilla.horario_campo"]
 
 
 def test_riesgo_de_comandos(host):
-    nuestros = [n for n in host.commands if n.split(".")[0] in ("daypart", "reloj", "slot", "parrilla", "categoria", "semana")]
+    nuestros = [n for n in host.commands if n.split(".")[0] in ("daypart", "reloj", "slot", "parrilla", "categoria", "semana", "horario")]
     assert sorted(nuestros) == sorted(DATOS + NORMAL)
     assert all(host.command_risk[n] == "datos" for n in DATOS)
     assert all(host.command_risk[n] == "normal" for n in NORMAL)
@@ -709,9 +711,9 @@ def fila_p(id, dia, dp, **kw):
             "hora_desde": None, "hora_hasta": None, "semana_id": 1, **kw}
 
 
-DPS = {1: {"nombre": "Mañana Semana", "desde": "06:00", "hasta": "12:00"},
-       2: {"nombre": "Noche Semana", "desde": "19:00", "hasta": "00:00"},
-       3: {"nombre": "Madrugada Cruce", "desde": "22:00", "hasta": "02:00"}}
+DPS = {1: {"id": 1, "nombre": "Mañana Semana", "desde": "06:00", "hasta": "12:00"},
+       2: {"id": 2, "nombre": "Noche Semana", "desde": "19:00", "hasta": "00:00"},
+       3: {"id": 3, "nombre": "Madrugada Cruce", "desde": "22:00", "hasta": "02:00"}}
 RELOJES = {7: {"nombre": "Reloj Rock Uno"}}
 PROGS = {5: {"nombre": "El Jolgorio", "formato": "Rock de fiesta", "archived": 0},
          6: {"nombre": "La Escuela del Rock", "formato": None, "archived": 0}}
@@ -720,7 +722,7 @@ PROGS = {5: {"nombre": "El Jolgorio", "formato": "Rock de fiesta", "archived": 0
 def test_bloques_base_y_programas_anidados():
     filas = [fila_p(1, 0, 1, reloj_id=7), fila_p(2, 0, 1, programa_id=5, hora_desde="10:00", hora_hasta="12:00"),
              ]
-    b = parrilla.bloques_semana(filas, DPS, RELOJES, PROGS)
+    b = parrilla.bloques_semana(filas, DPS, {}, RELOJES, PROGS)
     assert [(x["tipo"], x["dia"], x["desde_min"], x["hasta_min"], x["titulo"], x["detalle"], x["franja"]) for x in b] == [
         ("reloj", 0, 360, 720, "Reloj Rock Uno", "", "Mañana Semana"),
         ("programa", 0, 600, 720, "El Jolgorio", "Rock de fiesta", "Mañana Semana")]
@@ -728,31 +730,31 @@ def test_bloques_base_y_programas_anidados():
 
 
 def test_bloque_de_franja_hasta_medianoche_llega_a_24h():
-    b = parrilla.bloques_semana([fila_p(1, 4, 2, reloj_id=7)], DPS, RELOJES, PROGS)
+    b = parrilla.bloques_semana([fila_p(1, 4, 2, reloj_id=7)], DPS, {}, RELOJES, PROGS)
     assert [(x["dia"], x["desde_min"], x["hasta_min"]) for x in b] == [(4, 1140, 1440)]
-    b = parrilla.bloques_semana([fila_p(1, 4, 2, programa_id=5, hora_desde="22:00", hora_hasta="00:00")], DPS, RELOJES, PROGS)
+    b = parrilla.bloques_semana([fila_p(1, 4, 2, programa_id=5, hora_desde="22:00", hora_hasta="00:00")], DPS, {}, RELOJES, PROGS)
     assert [(x["dia"], x["desde_min"], x["hasta_min"]) for x in b] == [(4, 1320, 1440)]
 
 
 def test_bloque_que_cruza_la_medianoche_se_parte():
-    b = parrilla.bloques_semana([fila_p(1, 6, 3, reloj_id=7)], DPS, RELOJES, PROGS)      # domingo → lunes
+    b = parrilla.bloques_semana([fila_p(1, 6, 3, reloj_id=7)], DPS, {}, RELOJES, PROGS)      # domingo → lunes
     assert sorted((x["dia"], x["desde_min"], x["hasta_min"]) for x in b) == [(0, 0, 120), (6, 1320, 1440)]
-    b = parrilla.bloques_semana([fila_p(1, 1, 3, programa_id=6, hora_desde="23:00", hora_hasta="02:00")], DPS, RELOJES, PROGS)
+    b = parrilla.bloques_semana([fila_p(1, 1, 3, programa_id=6, hora_desde="23:00", hora_hasta="02:00")], DPS, {}, RELOJES, PROGS)
     assert sorted((x["dia"], x["desde_min"], x["hasta_min"]) for x in b) == [(1, 1380, 1440), (2, 0, 120)]
-    b = parrilla.bloques_semana([fila_p(1, 1, 3, programa_id=6, hora_desde="00:00", hora_hasta="02:00")], DPS, RELOJES, PROGS)
+    b = parrilla.bloques_semana([fila_p(1, 1, 3, programa_id=6, hora_desde="00:00", hora_hasta="02:00")], DPS, {}, RELOJES, PROGS)
     assert [(x["dia"], x["desde_min"], x["hasta_min"]) for x in b] == [(2, 0, 120)]       # empieza ya en el día siguiente
 
 
 def test_bloques_excluyen_archivadas_y_dejan_una_base_por_franja_y_dia():
     filas = [fila_p(1, 0, 1, reloj_id=7), fila_p(3, 2, 1, reloj_id=7, archived=1), fila_p(4, 3, 1, reloj_id=7),
              fila_p(5, 4, 1, reloj_id=7), fila_p(6, 4, 1, reloj_id=7)]
-    b = parrilla.bloques_semana(filas, DPS, RELOJES, PROGS)
+    b = parrilla.bloques_semana(filas, DPS, {}, RELOJES, PROGS)
     assert sorted((x["dia"], x["parrilla_id"]) for x in b) == [(0, 1), (3, 4), (4, 6)]      # la vigencia ya no se mira aquí
 
 
 def test_bloque_de_programa_archivado():
     progs = {5: {**PROGS[5], "archived": 1}}
-    b = parrilla.bloques_semana([fila_p(1, 0, 1, programa_id=5, hora_desde="10:00", hora_hasta="11:00")], DPS, RELOJES, progs)
+    b = parrilla.bloques_semana([fila_p(1, 0, 1, programa_id=5, hora_desde="10:00", hora_hasta="11:00")], DPS, {}, RELOJES, progs)
     assert (b[0]["titulo"], b[0]["detalle"]) == ("Programa archivado", "")
 
 
