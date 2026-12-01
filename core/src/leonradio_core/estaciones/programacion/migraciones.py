@@ -240,3 +240,40 @@ def m13_reloj_por_hora(conn: sqlite3.Connection) -> None:
         parrilla_id INTEGER NOT NULL REFERENCES parrilla(id), hora TEXT NOT NULL,
         reloj_id INTEGER NOT NULL REFERENCES reloj(id), {std})""")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_parrilla_hora ON parrilla_hora(parrilla_id, hora) WHERE archived = 0")
+
+
+# A4d-1: catálogo inicial de momentos (nombre, comportamiento, kind, color de la paleta, duración típica en s, protegido).
+# Literal congelado: no importa la paleta ni las reglas. Los cinco primeros equivalen a un `tipo` y llevan su mismo color.
+_MOMENTOS = (
+    ("Jingle", "biblioteca", "jingle", "mostaza", 15, 0), ("Pisador", "biblioteca", "pisador", "verde-oliva", 8, 0),
+    ("Separador", "biblioteca", "separador", "azul-polvo", 5, 0), ("Tanda", "hueco", None, "borgona", 180, 0),
+    ("Mención", "nota", None, "lavanda-gris", 30, 0), ("Cápsula", "biblioteca", "voice", "ciruela", 60, 0),
+    ("Cuña protegida", "biblioteca", "spot", "terracota", 30, 1), ("Noticias / boletín", "nota", None, "azul-petroleo", 180, 0),
+    ("Hora y clima", "nota", None, "turquesa-apagado", 30, 0), ("Autopromoción", "biblioteca", "spot", "durazno", 30, 0),
+    ("Concurso / llamada", "nota", None, "bronce", 120, 0), ("Saludos y pedidos", "nota", None, "salvia", 60, 0),
+    ("Apertura de programa", "marcador", None, "azul-pizarra", 30, 0), ("Cierre de programa", "marcador", None, "grafito", 30, 0),
+)
+
+
+def m14_momentos(conn: sqlite3.Connection) -> None:
+    """A4d-1: catálogo editable de momentos del reloj. Solo agrega: la tabla `momento`, la columna `reloj_slot.momento_id`
+    (NULL en todos los espacios existentes) y los 14 momentos iniciales (`INSERT OR IGNORE` por nombre y solo si la
+    tabla está vacía: lo que la emisora renombró o archivó no se repone ni se duplica)."""
+    std = """archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT NOT NULL"""
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS momento (id INTEGER PRIMARY KEY,
+        nombre TEXT NOT NULL, nombre_norm TEXT NOT NULL UNIQUE, descripcion TEXT,
+        comportamiento TEXT NOT NULL CHECK (comportamiento IN ('biblioteca','hueco','nota','marcador')),
+        kind TEXT, color TEXT,
+        duracion_defecto_s INTEGER CHECK (duracion_defecto_s IS NULL OR duracion_defecto_s BETWEEN 1 AND 1800),
+        protegido INTEGER NOT NULL DEFAULT 0 CHECK (protegido IN (0,1)), {std})""")
+    if "momento_id" not in {r["name"] for r in conn.execute("PRAGMA table_info(reloj_slot)")}:
+        conn.execute("ALTER TABLE reloj_slot ADD COLUMN momento_id INTEGER REFERENCES momento(id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_slot_momento ON reloj_slot(momento_id)")
+    if conn.execute("SELECT 1 FROM momento LIMIT 1").fetchone():
+        return                                   # ya hay catálogo (sembrado o de la emisora): lo renombrado o archivado no se repone
+    now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    for nombre, comp, kind, color, dur, prot in _MOMENTOS:
+        conn.execute("INSERT OR IGNORE INTO momento (nombre, nombre_norm, comportamiento, kind, color, duracion_defecto_s, "
+                     "protegido, created_at, updated_at, created_by, updated_by) VALUES (?,?,?,?,?,?,?,?,?,'sistema','sistema')",
+                     (nombre, _norm(nombre), comp, kind, color, dur, prot, now, now))
