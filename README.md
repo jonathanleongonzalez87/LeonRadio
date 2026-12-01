@@ -3,7 +3,9 @@
 Automatizador de radio con experiencia de estación vintage, hecho para 2026.
 Estación de prueba: **RRC – Rockland Radio Colombia** (https://rocklandradio.co/).
 
-## Versión 0.2.2
+## Versión 0.2.3
+
+Novedades de la 0.2.3: pestaña **Mezcla** en Preferencias (ducking por banda de voz y fusión antes del final del pisador), cuenta regresiva en la Botonera, análisis de loudness e intro/salida en segundo plano y las entidades Persona, Programa e Invitado.
 
 Novedades de la 0.2.2: sin carpeta de la emisora junto al programa, `iniciar-leonradio.bat` usa el audio de prueba incluido (`datos-de-prueba\Rockland Radio`) y la Botonera trae jingles, pisadores y separadores.
 
