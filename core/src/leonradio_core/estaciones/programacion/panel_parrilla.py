@@ -137,6 +137,8 @@ class ParrillaPanel(FormulasMixin, sdk.Editor):
             self._extras_formula(ui, ctx, d, fila, valores)
         if e == "ranking":
             self._extras_ranking(ui, ctx, d, fila)
+        if e == "slot":
+            self._extras_slot(ui, ctx, d, valores)
         if e == "reloj":
             ui.label("«Fórmula de música» se aplica a los espacios de música que no tengan categoría propia. Se crean en la "
                      "pestaña «Fórmulas».", "muted")

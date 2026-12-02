@@ -135,14 +135,14 @@ def _entero(v, malo: str, minimo: int, maximo: int) -> int:
     return v
 
 
-def _duracion(v) -> int:
-    """«3:30» (mm:ss) o segundos («210»); de 0:01 a 30:00."""
-    malo = "la duración va como mm:ss, por ejemplo 3:30 (o en segundos), de 0:01 a 30:00"
+def _duracion(v, maximo: int = 1800) -> int:
+    """«3:30» (mm:ss) o segundos («210»); de 0:01 a 30:00 (60:00 en un espacio de música: un bloque, A4d-bloque)."""
+    malo = f"la duración va como mm:ss, por ejemplo 3:30 (o en segundos), de 0:01 a {maximo // 60}:00"
     if isinstance(v, str):
         m = re.fullmatch(r"\s*(\d{1,2}):([0-5]\d)\s*", v)
         if m:
             v = int(m.group(1)) * 60 + int(m.group(2))
-    return _entero(v, malo, 1, 1800)
+    return _entero(v, malo, 1, maximo)
 
 
 def _fila(reg, entidad: str, id, si_falta: str) -> dict:
@@ -425,7 +425,7 @@ def _slot(reg, actual, v, parcial) -> dict:
             raise ValueError(f"el tipo no corresponde al momento «{momento['nombre']}»: elige solo el momento")
         out["tipo"] = derivado
     if v.get("duracion_obj_s") is not None:
-        out["duracion_obj_s"] = _duracion(v["duracion_obj_s"])
+        out["duracion_obj_s"] = _duracion(v["duracion_obj_s"], 3600)
     elif actual is None and momento is not None and momento["duracion_defecto_s"] and not parcial:
         out["duracion_obj_s"] = momento["duracion_defecto_s"]
     if "etiqueta" in v:
@@ -443,6 +443,8 @@ def _slot(reg, actual, v, parcial) -> dict:
     if actual is None and "duracion_obj_s" not in out:
         raise ValueError("falta «duracion_obj_s»")
     tipo = out.get("tipo") or (actual or {}).get("tipo")
+    if tipo != "musica" and out.get("duracion_obj_s", (actual or {}).get("duracion_obj_s", 0)) > 1800:
+        _duracion(1801)                              # solo la música puede ser un bloque de hasta 60:00 (A4d-bloque); lo demás, 30:00
     cat = out["categoria_id"] if "categoria_id" in out else (actual or {}).get("categoria_id")
     if cat is not None and tipo != "musica":
         raise ValueError("solo la música lleva categoría: quítala primero")
@@ -1086,6 +1088,13 @@ def _texto_claro(hex_: str) -> bool:
     return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.5
 
 
+def _nombre_cancion(c: dict, categorias: dict) -> str:
+    """Una canción de un bloque, para el cronómetro: la categoría («Rock Anglo»), «Top n.º 7» o «Sin categoría»."""
+    if c["posicion"]:
+        return f"Top n.º {c['posicion']}"
+    return (categorias.get(c["categoria_id"]) or {}).get("nombre") or "Sin categoría" if c["categoria_id"] else "Sin categoría"
+
+
 def geometria_reloj(nombre: str, slots: list[dict], categorias: dict, momentos: dict | None = None,
                     musica: list[dict] | None = None) -> dict:
     """Función pura: espacios ACTIVOS de un reloj → datos del reloj-torta (ángulos en grados, en sentido horario desde las 12).
@@ -1094,7 +1103,8 @@ def geometria_reloj(nombre: str, slots: list[dict], categorias: dict, momentos: 
     id. Un espacio con momento usa su nombre, su color y su marca de protegido; sin momento, el color y la etiqueta de su tipo.
     `musica` (A4d-2): lo que devolvió `formulas.resolver_musica` del reloj (solo si tiene fórmula). Cada cuña gana `origen`
     («espacio», «formula» o ««») y `posicion` (puesto del Top, 0 si no hay) y, si la categoría viene de la fórmula, `categoria`
-    toma su nombre. Sin `musica` el resultado es idéntico al de siempre (sin esas dos claves)."""
+    toma su nombre. Un espacio de música que es un BLOQUE (A4d-bloque) añade `canciones`: el nombre de cada canción estimada; sigue siendo una sola cuña.
+    Sin `musica` el resultado es idéntico al de siempre (sin esas claves)."""
     momentos = momentos or {}
     por_slot = {m["slot_id"]: m for m in musica or []}
     ordenados = sorted(slots, key=lambda x: (x["orden"], x["id"]))
@@ -1116,6 +1126,8 @@ def geometria_reloj(nombre: str, slots: list[dict], categorias: dict, momentos: 
                       "color": color, "tinta": "claro" if _texto_claro(color) else "oscuro"})
         if musica is not None:
             cunas[-1].update(origen=(res or {}).get("origen") or "", posicion=(res or {}).get("posicion") or 0)
+            if res and len(res.get("canciones", ())) > 1:            # bloque de música (A4d-bloque): una sola cuña, con el nombre de cada canción
+                cunas[-1]["canciones"] = [_nombre_cancion(c, categorias) for c in res["canciones"]]
         t += x["duracion_obj_s"]
     vacio = None
     if 0 < total < 3600:
