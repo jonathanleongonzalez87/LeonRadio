@@ -24,4 +24,15 @@ COMPROMISO = Entity(                                   # tabla de v1: conserva s
             Field("daypart_start", max_len=5), Field("daypart_end", max_len=5), Field("notes", max_len=2000),
             Field("client"), Field("contract_ref")))  # heredadas de v1: solo lectura para filas antiguas
 
-ALL = (CLIENTE, CONTRATO, COMPROMISO)
+EQUIPO = Entity(
+    "equipo", "equipo", owner="produccion", label="Equipo", about="Equipo de estudio o técnico de la emisora",
+    fields=(Field("nombre", required=True), Field("nombre_norm", derived_from="nombre", unique=True),
+            Field("categoria", choices=("microfono", "consola", "computador", "audifonos", "reproduccion",
+                                        "cableado", "transmision", "mobiliario", "otro")),
+            Field("ubicacion"),
+            Field("estado", choices=("operativo", "en_mantenimiento", "averiado", "de_baja")),
+            Field("marca"), Field("modelo"), Field("serie"),
+            Field("fecha_adquisicion", "date"), Field("valor_cop", "int"),
+            Field("notas", max_len=2000)))
+
+ALL = (CLIENTE, CONTRATO, COMPROMISO, EQUIPO)

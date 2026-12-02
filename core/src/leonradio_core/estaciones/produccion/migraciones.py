@@ -29,3 +29,18 @@ def m4_comercial(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_contrato_desde ON contrato(desde)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_commitments_contrato ON commitments(contrato_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_commitments_inicio ON commitments(window_start, id)")
+
+
+def m17_inventario(conn: sqlite3.Connection) -> None:
+    """Inventario de equipos de estudio (B1a). Solo agrega: ninguna tabla existente se toca."""
+    std = """archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT NOT NULL"""
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS equipo (id INTEGER PRIMARY KEY,
+        nombre TEXT NOT NULL, nombre_norm TEXT NOT NULL UNIQUE,
+        categoria TEXT, ubicacion TEXT,
+        estado TEXT CHECK (estado IS NULL OR estado IN ('operativo','en_mantenimiento','averiado','de_baja')),
+        marca TEXT, modelo TEXT, serie TEXT, fecha_adquisicion TEXT,
+        valor_cop INTEGER CHECK (valor_cop IS NULL OR valor_cop >= 0), notas TEXT, {std})""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_equipo_nombre ON equipo(nombre, id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_equipo_categoria ON equipo(categoria)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_equipo_estado ON equipo(estado)")
