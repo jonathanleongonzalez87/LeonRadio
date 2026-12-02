@@ -216,7 +216,7 @@ table.u-tab{width:100%;border-collapse:collapse;font-size:12.5px}
 
 /* ---- pestañas dentro de un panel (índices rotulados) ---- */
 .u-tabs{display:flex;flex-direction:column;gap:8px}
-.u-tabbar{display:flex;gap:4px;border-bottom:2px solid var(--c-bronze-d);padding:0 2px}
+.u-tabbar{display:flex;flex-wrap:wrap;gap:4px;border-bottom:2px solid var(--c-bronze-d);padding:0 2px}
 .u-tabbtn{background:linear-gradient(var(--c-g700),var(--c-g900));color:var(--c-bronze);cursor:pointer;
   border:1px solid rgba(197,143,94,.45);border-bottom:0;border-radius:7px 7px 0 0;padding:5px 12px;margin-bottom:-2px;
   font:700 11px var(--display);letter-spacing:.08em;text-transform:uppercase;text-shadow:0 1px 0 #000}

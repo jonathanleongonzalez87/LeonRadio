@@ -33,7 +33,8 @@ DAYPART = Entity(
 RELOJ = Entity(
     "reloj", "reloj", owner="programacion", label="Reloj", about="Plantilla de una hora: qué suena y en qué orden",
     fields=(Field("nombre", required=True), Field("nombre_norm", derived_from="nombre", unique=True),
-            Field("notas", max_len=2000)))
+            Field("notas", max_len=2000),
+            Field("formula_id", "int", ref="formula")))      # NULL = sin fórmula (A4d-2): manda la categoría propia de cada espacio
 
 CATEGORIA = Entity(
     "categoria", "categoria", owner="programacion", label="Categoría", about="Grupo de música definido por criterios de la emisora",
@@ -94,5 +95,31 @@ DAYPART_HORARIO = Entity(
     fields=(Field("daypart_id", "int", ref="daypart", required=True), Field("dia_semana", "int", required=True),
             Field("desde", required=True, max_len=5), Field("hasta", required=True, max_len=5)))   # "HH:00"
 
+RANKING = Entity(
+    "ranking", "ranking", owner="programacion", label="Ranking", about="Lista numerada de canciones elegida a mano (Top N)",
+    fields=(Field("nombre", required=True, max_len=80), Field("nombre_norm", derived_from="nombre", unique=True),
+            Field("descripcion", max_len=2000), Field("tamano", "int", required=True),
+            Field("vigente_desde", "date"), Field("vigente_hasta", "date")))
+
+RANKING_ITEM = Entity(
+    "ranking_item", "ranking_item", owner="programacion", label="Posición de un ranking",
+    about="La canción (por id) que ocupa una posición de un ranking", title="posicion",
+    fields=(Field("ranking_id", "int", ref="ranking", required=True), Field("posicion", "int", required=True),
+            Field("pieza_id", "int", ref="pieza", required=True)))
+
+FORMULA = Entity(
+    "formula", "formula", owner="programacion", label="Fórmula de música",
+    about="Regla que dice qué categoría (o qué posición de un Top) toca en cada espacio de música de un reloj",
+    fields=(Field("nombre", required=True, max_len=80), Field("nombre_norm", derived_from="nombre", unique=True),
+            Field("descripcion", max_len=2000), Field("tipo", required=True, choices=("patron", "top")),
+            Field("color", choices=paleta.CLAVES, max_len=30), Field("ranking_id", "int", ref="ranking"),
+            Field("sentido", choices=("regresivo", "progresivo"))))
+
+FORMULA_PASO = Entity(
+    "formula_paso", "formula_paso", owner="programacion", label="Paso de una fórmula",
+    about="Una categoría repetida N veces dentro del patrón de una fórmula", title="orden",
+    fields=(Field("formula_id", "int", ref="formula", required=True), Field("orden", "int", required=True),
+            Field("categoria_id", "int", ref="categoria", required=True), Field("repeticiones", "int", required=True)))
+
 ALL = (PIEZA, ARTISTA, ALBUM, GENERO, DAYPART, DAYPART_HORARIO, RELOJ, CATEGORIA, CATEGORIA_CRITERIO, MOMENTO, RELOJ_ESPACIO,
-       SEMANA, PARRILLA, PARRILLA_HORA)
+       SEMANA, PARRILLA, PARRILLA_HORA, RANKING, RANKING_ITEM, FORMULA, FORMULA_PASO)

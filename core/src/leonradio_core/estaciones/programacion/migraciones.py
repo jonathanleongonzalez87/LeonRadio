@@ -277,3 +277,31 @@ def m14_momentos(conn: sqlite3.Connection) -> None:
         conn.execute("INSERT OR IGNORE INTO momento (nombre, nombre_norm, comportamiento, kind, color, duracion_defecto_s, "
                      "protegido, created_at, updated_at, created_by, updated_by) VALUES (?,?,?,?,?,?,?,?,?,'sistema','sistema')",
                      (nombre, _norm(nombre), comp, kind, color, dur, prot, now, now))
+
+
+def m15_formulas(conn: sqlite3.Connection) -> None:
+    """A4d-2: fórmulas de programación musical y rankings. Solo agrega: cuatro tablas VACÍAS (`ranking`, `ranking_item`, `formula`,
+    `formula_paso`: nada se siembra, la emisora define las suyas) y `reloj.formula_id` (NULL en todos los relojes existentes: sin
+    fórmula todo suena y se ve como antes). No toca ninguna fila."""
+    std = """archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT NOT NULL"""
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS ranking (id INTEGER PRIMARY KEY,
+        nombre TEXT NOT NULL, nombre_norm TEXT NOT NULL UNIQUE, descripcion TEXT,
+        tamano INTEGER NOT NULL CHECK (tamano BETWEEN 1 AND 200), vigente_desde TEXT, vigente_hasta TEXT, {std})""")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS ranking_item (id INTEGER PRIMARY KEY,
+        ranking_id INTEGER NOT NULL REFERENCES ranking(id), posicion INTEGER NOT NULL CHECK (posicion >= 1),
+        pieza_id INTEGER NOT NULL REFERENCES assets(id), {std})""")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_item_posicion ON ranking_item(ranking_id, posicion) WHERE archived = 0")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_item_ranking ON ranking_item(ranking_id)")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS formula (id INTEGER PRIMARY KEY,
+        nombre TEXT NOT NULL, nombre_norm TEXT NOT NULL UNIQUE, descripcion TEXT,
+        tipo TEXT NOT NULL CHECK (tipo IN ('patron','top')), color TEXT, ranking_id INTEGER REFERENCES ranking(id),
+        sentido TEXT NOT NULL DEFAULT 'regresivo' CHECK (sentido IN ('regresivo','progresivo')), {std})""")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS formula_paso (id INTEGER PRIMARY KEY,
+        formula_id INTEGER NOT NULL REFERENCES formula(id), orden INTEGER NOT NULL,
+        categoria_id INTEGER NOT NULL REFERENCES categoria(id),
+        repeticiones INTEGER NOT NULL DEFAULT 1 CHECK (repeticiones BETWEEN 1 AND 12), {std})""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_paso_formula ON formula_paso(formula_id)")
+    if "formula_id" not in {r["name"] for r in conn.execute("PRAGMA table_info(reloj)")}:
+        conn.execute("ALTER TABLE reloj ADD COLUMN formula_id INTEGER REFERENCES formula(id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_reloj_formula ON reloj(formula_id)")
