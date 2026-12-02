@@ -1,13 +1,13 @@
-# Estado de LeonRadio
+# Estado de lr-a6
 
-_Actualizado: 1 dic 2026, 19:53 · lo genera `node scripts/avance.mjs` desde [ROADMAP.md](ROADMAP.md)_
+_Actualizado: 1 dic 2026, 20:14 · lo genera `node scripts/avance.mjs` desde [ROADMAP.md](ROADMAP.md)_
 
-## Avance global: 46% · Tier C · Alfa
+## Avance global: 47% · Tier C · Alfa
 
 | Tier | Qué es | Peso | Avance | | Verificadas |
 |---|---|---|---|---|---|
 | S | Núcleo | 45% | 91% | `██████████████████░░` | 4/9 |
-| A | Muy importante | 30% | 18% | `████░░░░░░░░░░░░░░░░` | 0/12 |
+| A | Muy importante | 30% | 21% | `████░░░░░░░░░░░░░░░░` | 0/12 |
 | B | Pulido | 15% | 0% | `░░░░░░░░░░░░░░░░░░░░` | 0/7 |
 | C | Extras | 10% | 0% | `░░░░░░░░░░░░░░░░░░░░` | 0/4 |
 
@@ -15,4 +15,4 @@ _Actualizado: 1 dic 2026, 19:53 · lo genera `node scripts/avance.mjs` desde [RO
 
 1. **A2** (pendiente) — Programación: pisadores automáticos sobre la intro (#23)
 2. **A3** (pendiente) — Programación: metadatos ISRC, compositor, editorial (#8)
-3. **A6b** (pendiente) — Producción: panel «Cumplimiento de pauta» (contratado vs emitido)
+3. **A8** (pendiente) — Al Aire: escaleta, guiones e invitados («Mi programa»)
