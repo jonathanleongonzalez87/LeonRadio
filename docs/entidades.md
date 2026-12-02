@@ -24,7 +24,8 @@ Estado: `existe` = ya está en el código; `pendiente` = por crear. El marco com
 | **Cliente / Anunciante** | Quien contrata pauta o patrocinio (solo nombre y notas: sin teléfonos, correos ni documentos) | Producción | Programación, Al Aire | existe (`cliente`) |
 | **Compromiso** | Cuñas contratadas: cuántas, de qué pieza, en qué vigencia y franja, de qué contrato | Producción | Programación (tandas), Al Aire | existe (`commitments`, gestionada por Producción desde A6) |
 | **Contrato / Pauta** | Contratos y patrocinios, con vigencia y valor en pesos | Producción | Programación (tandas), Al Aire | existe (`contrato`; tipo pauta o patrocinio) |
-| **Presupuesto / Inventario / Factura** | Administración y logística | Producción | Dirección | pendiente |
+| **Equipo** | Equipos de estudio o técnicos de la emisora (micrófonos, consolas, computadores, audífonos, reproducción, cableado, transmisión, mobiliario): categoría, ubicación, estado, marca/modelo/serie y valor. Sin datos personales | Producción | Dirección (y las demás) | existe (`equipo`; migración 17; se edita en el panel «Inventario» ▸ Equipos; su mantenimiento llega en B1b) |
+| **Presupuesto / Factura** | Administración y logística (presupuestos y facturación) | Producción | Dirección | pendiente |
 | **Usuario / Rol / Permiso** | Quién entra y qué puede hacer | Núcleo | todas | pendiente |
 
 ## Al crear o cambiar una entidad
