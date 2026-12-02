@@ -242,6 +242,32 @@ def m13_reloj_por_hora(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_parrilla_hora ON parrilla_hora(parrilla_id, hora) WHERE archived = 0")
 
 
+# Fuera de orden a propósito: las pruebas de «solo agrega» de m14 y m15 leen el archivo desde su función hasta el final.
+def m16_bloque_musica(conn: sqlite3.Connection) -> None:
+    """A4d-bloque: un espacio de música puede ser un BLOQUE de varias canciones (hasta 60:00). Solo cambia el tope de
+    `reloj_slot.duracion_obj_s` de 30:00 a 60:00: SQLite no cambia un CHECK en su sitio, así que se reconstruye la tabla con las
+    mismas columnas y se copian todas las filas tal cual (mismos id, mismo orden). Nadie la referencia con clave foránea."""
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'reloj_slot'").fetchone()[0]
+    if "BETWEEN 1 AND 3600" in sql:
+        return
+    std = """archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT NOT NULL"""
+    conn.execute("DROP TABLE IF EXISTS reloj_slot_nueva")
+    conn.execute(f"""CREATE TABLE reloj_slot_nueva (id INTEGER PRIMARY KEY,
+        reloj_id INTEGER NOT NULL REFERENCES reloj(id), orden INTEGER NOT NULL,
+        tipo TEXT NOT NULL CHECK (tipo IN ('musica','jingle','pisador','separador','tanda','mencion')),
+        categoria_id INTEGER REFERENCES categoria(id),
+        duracion_obj_s INTEGER NOT NULL CHECK (duracion_obj_s BETWEEN 1 AND 3600), etiqueta TEXT, {std},
+        momento_id INTEGER REFERENCES momento(id))""")
+    cols = "id, reloj_id, orden, tipo, categoria_id, duracion_obj_s, etiqueta, archived, created_at, updated_at, created_by, updated_by, momento_id"
+    conn.execute(f"INSERT INTO reloj_slot_nueva ({cols}) SELECT {cols} FROM reloj_slot ORDER BY id")
+    conn.execute("DROP TABLE reloj_slot")
+    conn.execute("ALTER TABLE reloj_slot_nueva RENAME TO reloj_slot")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_slot_reloj ON reloj_slot(reloj_id, orden)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_slot_momento ON reloj_slot(momento_id)")
+
+
+
 # A4d-1: catálogo inicial de momentos (nombre, comportamiento, kind, color de la paleta, duración típica en s, protegido).
 # Literal congelado: no importa la paleta ni las reglas. Los cinco primeros equivalen a un `tipo` y llevan su mismo color.
 _MOMENTOS = (
@@ -305,3 +331,4 @@ def m15_formulas(conn: sqlite3.Connection) -> None:
     if "formula_id" not in {r["name"] for r in conn.execute("PRAGMA table_info(reloj)")}:
         conn.execute("ALTER TABLE reloj ADD COLUMN formula_id INTEGER REFERENCES formula(id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reloj_formula ON reloj(formula_id)")
+
