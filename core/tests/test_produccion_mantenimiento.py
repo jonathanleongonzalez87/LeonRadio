@@ -136,8 +136,8 @@ def test_mnt_crear_y_normaliza(host):
     ({"equipo_id": "_EQ_", "fecha": "2026-11-20", "tipo": "urgente"}, "elige un tipo de la lista"),
     ({"equipo_id": "_EQ_", "fecha": "2026-11-20", "estado": "pendiente"}, "elige un estado de la lista"),
     ({"equipo_id": "_EQ_", "fecha": "2026-11-20", "costo_cop": -5},
-     "el valor debe ser un monto en pesos, por ejemplo 1.500.000"),
-    ({"equipo_id": "_EQ_", "fecha": "2026-11-20", "costo_cop": "150000,50"}, "el valor va en pesos, sin centavos"),
+     "«costo» debe ser un monto en pesos, por ejemplo 150.000"),
+    ({"equipo_id": "_EQ_", "fecha": "2026-11-20", "costo_cop": "150000,50"}, "«costo» va en pesos, sin centavos"),
     ({"equipo_id": "_EQ_", "fecha": "2026-11-20", "proxima_revision": "40/01/2027"},
      "«próxima revisión» debe ser una fecha, por ejemplo 01/12/2026"),
     ({"equipo_id": "_EQ_", "fecha": "2026-11-20", "color": "rojo"}, "«Mantenimiento» no tiene el campo «color»"),
@@ -187,12 +187,39 @@ def test_mnt_archivar_no_borra(host):
 def test_regla_cruzada_archivar_equipo(host):
     eid = equipo(host, "Consola X")
     mid = nuevo_mnt(host, eid, tipo="preventivo", estado="hecho")
-    with pytest.raises(ValueError, match="tiene mantenimientos activos: archívalos primero"):
+    with pytest.raises(ValueError, match="mantenimientos? activos?"):
         run(host, "equipo.archivar", id=eid)
     assert host.entities.list("equipo")["total"] == 1                 # no se archivó
     run(host, "mantenimiento.archivar", id=mid)                       # sin mantenimientos activos
     run(host, "equipo.archivar", id=eid)                              # ahora sí se puede
     assert host.entities.list("equipo")["total"] == 0
+
+
+def test_mnt_restaurar_con_equipo_archivado(host):
+    eid = equipo(host, "Consola W")
+    mid = nuevo_mnt(host, eid)
+    run(host, "mantenimiento.archivar", id=mid)
+    run(host, "equipo.archivar", id=eid)                              # sin mnt activos, el equipo se archiva
+    with pytest.raises(ValueError, match="el equipo «Consola W» está archivado"):
+        run(host, "mantenimiento.restaurar", id=mid)
+    assert host.entities.list("mantenimiento")["total"] == 0          # sigue archivado
+
+
+def test_mnt_responsable_homonimos(host):
+    equipo(host, "Consola H")
+    w = host.entities.writer("direccion")
+    p1 = w.create("persona", {"nombre": "Juan Pérez"}, who="local")   # noqa: F841 - fuerza el homónimo
+    p2 = w.create("persona", {"nombre": "Juan Pérez"}, who="local")
+    run(host, "produccion.mnt_ver")
+    form = next(n for n in _walk(host.draw_editor("produccion.inventario"))
+                if n["t"] == "form" and n["command"] == "produccion.mnt_campo")
+    resp = next(f for f in form["fields"] if f["key"] == "responsable_id")
+    assert f"Juan Pérez (n.º {p2})" in resp["options"]                # el segundo se puede distinguir y elegir
+    for k, v in (("equipo_id", "Consola H"), ("fecha", "20/11/2026"),
+                 ("responsable_id", f"Juan Pérez (n.º {p2})")):
+        run(host, "produccion.mnt_campo", **{k: v})
+    nuevo = run(host, "produccion.mnt_guardar")
+    assert host.entities.get("mantenimiento", nuevo)["responsable_id"] == p2
 
 
 def test_sin_datos_personales_en_mantenimiento(host):
@@ -235,7 +262,7 @@ def test_panel_mantenimientos_tabla_y_formulario(host):
     eqf = next(f for f in form["fields"] if f["key"] == "equipo_id")
     assert eqf["kind"] == "select" and "Consola Principal" in eqf["options"]
     prov = next(f for f in form["fields"] if f["key"] == "proveedor")
-    assert prov["placeholder"] == "Empresa. Sin datos personales."
+    assert prov["placeholder"] == "Opcional. Nombre de la empresa, sin datos personales"
     assert {"Guardar", "Cancelar", "Nuevo mantenimiento"} <= set(_textos(tree) + _textos(host.draw_editor("produccion.inventario")))
 
 

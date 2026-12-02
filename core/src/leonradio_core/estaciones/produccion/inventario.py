@@ -7,6 +7,7 @@ etiqueta del formulario, nunca con nombres de columna ni SQL. No toca `paneles.p
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from datetime import date
 
@@ -121,8 +122,10 @@ def editar(host, id, valores: dict, who: str) -> None:
 def archivar(host, id, who: str) -> None:
     def run() -> None:
         entities.check_id(id)
-        if host.entities.list("mantenimiento", where={"equipo_id": id}, limit=1)["total"]:  # mantenimientos sin archivar
-            raise ValueError("tiene mantenimientos activos: archívalos primero")
+        n = host.entities.list("mantenimiento", where={"equipo_id": id}, limit=1)["total"]  # mantenimientos sin archivar
+        if n:
+            raise ValueError(f"este equipo tiene {n} mantenimiento{'s' if n != 1 else ''} activo{'s' if n != 1 else ''}. "
+                             "Archívalo" + ("s" if n != 1 else "") + " primero en la pestaña «Mantenimientos»")
         host.entities.writer("produccion").archive("equipo", id, who=who)
     _seguro(run)
 
@@ -282,6 +285,13 @@ MNT_ESTADOS = {"programado": "Programado", "hecho": "Hecho"}
 MNT_TIPO_POR_LABEL = {v: k for k, v in MNT_TIPOS.items()}
 MNT_EST_POR_LABEL = {v: k for k, v in MNT_ESTADOS.items()}
 MNT_SIN_REGISTRO = "No se guardó: abre primero un mantenimiento con «Editar» o con «Nuevo mantenimiento»."
+MNT_AUTONUM = re.compile(r"\(n\.º (\d{1,18})\)$")  # desambigua homónimos en el select, como Dirección
+
+
+def _opcion_persona(personas: list[dict], p: dict) -> str:
+    """«Nombre» o «Nombre (n.º 7)» si hay otra persona homónima (los nombres de personas pueden repetirse)."""
+    repetido = sum(1 for x in personas if entities.norm(x["nombre"]) == entities.norm(p["nombre"])) > 1
+    return f"{p['nombre']} (n.º {p['id']})" if repetido else p["nombre"]
 
 
 def _fecha_mnt(v, etiqueta: str) -> date:
@@ -333,7 +343,11 @@ def preparar_mnt(reg, actual: dict | None, valores: dict, parcial: bool = False)
     if v.get("proxima_revision") is not None:
         out["proxima_revision"] = _fecha_mnt(v["proxima_revision"], "próxima revisión").isoformat()
     if v.get("costo_cop") is not None:
-        out["costo_cop"] = C._valor(v["costo_cop"])
+        try:
+            out["costo_cop"] = C._valor(v["costo_cop"])
+        except ValueError as exc:
+            raise ValueError("«costo» va en pesos, sin centavos" if "centavos" in str(exc)
+                             else "«costo» debe ser un monto en pesos, por ejemplo 150.000") from None
     if v.get("responsable_id") is not None:
         persona = C._fila(reg, "persona", v["responsable_id"], "elige una persona de la lista")
         if persona["archived"]:
@@ -382,7 +396,13 @@ def archivar_mnt(host, id, who: str) -> None:
 
 
 def restaurar_mnt(host, id, who: str) -> None:
-    _mnt_seguro(lambda: host.entities.writer("produccion").restore("mantenimiento", entities.check_id(id), who=who))
+    def run() -> None:
+        actual = host.entities.get("mantenimiento", entities.check_id(id))
+        equipo = host.entities.get("equipo", actual["equipo_id"])
+        if equipo["archived"]:
+            raise ValueError(f"el equipo «{equipo['nombre']}» está archivado: restáuralo primero en la pestaña «Equipos»")
+        host.entities.writer("produccion").restore("mantenimiento", id, who=who)
+    _mnt_seguro(run)
 
 
 def _rotulo_mnt(reg, fila: dict) -> str:
@@ -403,17 +423,24 @@ def del_formulario_mnt(reg, clave: str, raw):
     """Texto de un campo del panel → valor de la API (los select muestran nombres; las fechas van en DD/MM/AAAA)."""
     if not isinstance(raw, str):
         return raw
-    if raw.startswith("(elige") or raw.startswith("(sin"):
+    if clave in ("equipo_id", "tipo", "estado", "responsable_id") and raw.startswith(("(elige", "(sin")):
         return None
     texto = raw.strip()
     if not texto:
         return None
     if clave == "equipo_id":
+        if texto.endswith(" (archivado)"):
+            raise ValueError("ese equipo está archivado: elige uno activo")
         hallado = reg.list("equipo", where={"nombre_norm": entities.norm(texto)}, limit=1)["items"]
         if not hallado:
             raise ValueError("elige un equipo de la lista")
         return hallado[0]["id"]
     if clave == "responsable_id":
+        m = MNT_AUTONUM.search(texto)
+        if m:
+            return int(m.group(1))
+        if texto.endswith(" (archivada)"):
+            raise ValueError("esa persona está archivada: elige una activa")
         hallado = reg.list("persona", where={"nombre_norm": entities.norm(texto)}, limit=1)["items"]
         if not hallado:
             raise ValueError("elige una persona de la lista")
@@ -775,7 +802,8 @@ class InventarioPanel(sdk.Editor):
         rows = []
         for r in filas:
             eq = por_id.get(r["equipo_id"])
-            rows.append([eq["nombre"] if eq else "—", C.fecha_corta(r["fecha"]), MNT_TIPOS.get(r["tipo"], "—"),
+            nombre = (f"{eq['nombre']} (archivado)" if eq["archived"] else eq["nombre"]) if eq else "—"
+            rows.append([nombre, C.fecha_corta(r["fecha"]), MNT_TIPOS.get(r["tipo"], "—"),
                          MNT_ESTADOS.get(r["estado"], "—"), _pesos(r["costo_cop"]), self._acciones_mnt(r, archivados)])
         ui.table(["Equipo", "Fecha", "Tipo", "Estado", "Costo (COP)", "Acciones"], rows, narrow_hide=[2, 4])
 
@@ -816,7 +844,9 @@ class InventarioPanel(sdk.Editor):
         resp = ""
         if fila["responsable_id"]:
             try:
-                resp = ctx.entities.get("persona", fila["responsable_id"])["nombre"]
+                p = ctx.entities.get("persona", fila["responsable_id"])
+                resp = p["nombre"] if p["archived"] else _opcion_persona(
+                    ctx.entities.list("persona", limit=1000)["items"], p)
             except ValueError:
                 resp = ""
         return {"equipo_id": eq["nombre"] if eq else "",
@@ -833,18 +863,20 @@ class InventarioPanel(sdk.Editor):
         op_eq = self._con_valor(["(elige un equipo)", *activos], equipo, "archivado")
         if equipo and equipo not in op_eq:
             equipo = op_eq[-1]
-        personas = sorted((p["nombre"] for p in ctx.entities.list("persona", limit=200)["items"]), key=entities.norm)
+        lista = ctx.entities.list("persona", limit=1000)["items"]
+        personas = sorted((_opcion_persona(lista, p) for p in lista), key=entities.norm)
         resp = v.get("responsable_id") if isinstance(v.get("responsable_id"), str) else ""
         op_resp = self._con_valor(["(sin responsable)", *personas], resp, "archivada")
         if resp and resp not in op_resp:
             resp = op_resp[-1]
         return [{"key": "equipo_id", "label": "Equipo", "kind": "select", "value": equipo or "(elige un equipo)",
                  "options": op_eq},
-                {"key": "fecha", "label": "Fecha", "kind": "text", "value": v.get("fecha", ""), "placeholder": "DD/MM/AAAA"},
-                {"key": "tipo", "label": "Tipo", "kind": "select", "value": v.get("tipo") or "(elige el tipo)",
-                 "options": ["(elige el tipo)", *MNT_TIPOS.values()]},
-                {"key": "estado", "label": "Estado", "kind": "select", "value": v.get("estado") or "(elige el estado)",
-                 "options": ["(elige el estado)", *MNT_ESTADOS.values()]},
+                {"key": "fecha", "label": "Fecha", "kind": "text", "value": v.get("fecha", ""),
+                 "placeholder": "Obligatoria, DD/MM/AAAA"},
+                {"key": "tipo", "label": "Tipo", "kind": "select", "value": v.get("tipo") or "(elige un tipo)",
+                 "options": ["(elige un tipo)", *MNT_TIPOS.values()]},
+                {"key": "estado", "label": "Estado", "kind": "select", "value": v.get("estado") or "(elige un estado)",
+                 "options": ["(elige un estado)", *MNT_ESTADOS.values()]},
                 {"key": "descripcion", "label": "Descripción", "kind": "text", "value": v.get("descripcion", ""),
                  "placeholder": "Opcional, qué se hizo o se hará"},
                 {"key": "costo_cop", "label": "Costo (COP)", "kind": "text", "value": v.get("costo_cop", ""),
@@ -854,6 +886,6 @@ class InventarioPanel(sdk.Editor):
                 {"key": "responsable_id", "label": "Responsable", "kind": "select",
                  "value": resp or "(sin responsable)", "options": op_resp},
                 {"key": "proveedor", "label": "Proveedor", "kind": "text", "value": v.get("proveedor", ""),
-                 "placeholder": "Empresa. Sin datos personales."},
+                 "placeholder": "Opcional. Nombre de la empresa, sin datos personales"},
                 {"key": "notas", "label": "Notas", "kind": "text", "value": v.get("notas", ""),
                  "placeholder": "Opcional. Sin datos personales"}]
