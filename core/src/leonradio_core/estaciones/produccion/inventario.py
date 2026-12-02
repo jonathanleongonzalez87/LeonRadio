@@ -29,6 +29,24 @@ EST_POR_LABEL = {v: k for k, v in ESTADOS.items()}
 SIN_REGISTRO = "No se guardó: abre primero un equipo con «Editar» o con «Nuevo equipo»."
 
 
+def _fecha_adq(v) -> date:
+    """Como `comercial._fecha` pero para equipos viejos: acepta desde 1970 (DD/MM/AAAA o AAAA-MM-DD)."""
+    etiqueta = "fecha de adquisición"
+    if isinstance(v, str):
+        m = C.FECHA_LOCAL.match(v.strip())
+        iso = f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}" if m else v.strip()
+        if C.FECHA.match(iso):
+            try:
+                d = date.fromisoformat(iso)
+            except ValueError:
+                d = None
+            if d is not None:
+                if 1970 <= d.year <= 2100:
+                    return d
+                raise ValueError(f"«{etiqueta}» debe ser una fecha entre 1970 y 2100, por ejemplo 01/12/2026")
+    raise ValueError(f"«{etiqueta}» debe ser una fecha, por ejemplo 01/12/2026")
+
+
 # -- preparar: valores de la API → columnas validadas ------------------------------------------------------------------
 def preparar(reg, actual: dict | None, valores: dict, parcial: bool = False) -> dict:
     """Valores de la API → columnas validadas. `actual` = fila guardada al editar.
@@ -44,7 +62,7 @@ def preparar(reg, actual: dict | None, valores: dict, parcial: bool = False) -> 
     if isinstance(nombre, str):
         otros = reg.list("equipo", where={"nombre_norm": entities.norm(nombre)}, include_archived=True, limit=1)["items"]
         if otros and (actual is None or otros[0]["id"] != actual["id"]):
-            raise ValueError("ya existe un equipo con ese nombre")
+            raise ValueError("ya existe un equipo con ese nombre (revisa también «Archivados»)")
     if v.get("categoria") is not None:
         cat = v["categoria"].strip().lower() if isinstance(v["categoria"], str) else None
         if cat not in CATEGORIAS:
@@ -56,7 +74,7 @@ def preparar(reg, actual: dict | None, valores: dict, parcial: bool = False) -> 
             raise ValueError("elige un estado de la lista")
         out["estado"] = est
     if v.get("fecha_adquisicion") is not None:
-        out["fecha_adquisicion"] = C._fecha(v["fecha_adquisicion"], "fecha de adquisición").isoformat()
+        out["fecha_adquisicion"] = _fecha_adq(v["fecha_adquisicion"]).isoformat()
     if v.get("valor_cop") is not None:
         out["valor_cop"] = C._valor(v["valor_cop"])
     return out
@@ -68,7 +86,7 @@ def _mensaje(exc: ValueError) -> ValueError:
     if text.startswith("«Equipo» no tiene el campo"):
         return ValueError(text)
     if text == "ya existe un registro igual":
-        return ValueError("ya existe un equipo con ese nombre")
+        return ValueError("ya existe un equipo con ese nombre (revisa también «Archivados»)")
     for col, etiqueta in sorted(ETIQUETA.items(), key=lambda kv: -len(kv[0])):
         text = text.replace(f"«{col}»", f"«{etiqueta}»")
     return ValueError(text)
@@ -159,7 +177,7 @@ def register(host: sdk.Host) -> None:
         except ValueError as exc:
             avisar(ctx, aviso=f"No se pudo restaurar: {exc}.")
             raise
-        avisar(ctx, listo=f"«{reg.get('equipo', id)['nombre']}» restaurado.")
+        avisar(ctx, listo=f"«{reg.get('equipo', id)['nombre']}» restaurado. Vuelve a estar en «Activos».")
         ctx.set_state("produccion.inv_sel", None)
 
     host.register_command("equipo.archivar", archivar_cmd, risk="datos")
@@ -219,12 +237,14 @@ def register(host: sdk.Host) -> None:
         return nuevo
 
     def archivados(ctx, ver=None) -> None:
+        avisar(ctx)
         actual = bool(ctx.state.get("produccion.inv_archivados"))
         ctx.set_state("produccion.inv_archivados", (not actual) if ver is None else bool(ver))
         ctx.set_state("produccion.inv_sel", None)
         ctx.set_state("produccion.inv_offset", 0)
 
     def pagina(ctx, offset) -> None:
+        avisar(ctx)
         if isinstance(offset, bool) or not isinstance(offset, int):
             raise ValueError("la página no es válida")
         ctx.set_state("produccion.inv_offset", max(0, min(offset, 2 ** 62)))
@@ -330,7 +350,7 @@ class InventarioPanel(sdk.Editor):
     def _tabla(self, ui: UI, filas: list[dict], archivados: bool) -> None:
         rows = [[r["nombre"], CATEGORIAS.get(r["categoria"], "—"), _texto(r["ubicacion"]),
                  ESTADOS.get(r["estado"], "—"), _pesos(r["valor_cop"]), self._acciones(r, archivados)] for r in filas]
-        ui.table(["Nombre", "Categoría", "Ubicación", "Estado", "Valor", "Acciones"], rows, narrow_hide=[2, 4])
+        ui.table(["Nombre", "Categoría", "Ubicación", "Estado", "Valor (COP)", "Acciones"], rows, narrow_hide=[2, 4])
 
     # -- bloque superior: edición, borrador o confirmación de archivar --------------------------------------------------
     def _seleccion(self, ui: UI, equipos: list[dict], sel: dict) -> None:
@@ -347,7 +367,6 @@ class InventarioPanel(sdk.Editor):
         valores = ({k: x if isinstance(x, str) else "" for k, x in borrador.items()} if borrador is not None
                    else self._valores(fila))
         ui.form("produccion.inv_campo", self._campos(valores))
-        ui.label("No escribas datos personales de nadie en «Notas».", "muted")
         ui.label("Rellena los campos y pulsa «Guardar»." if borrador is not None
                  else "Los cambios se guardan al salir de cada campo.", "muted")
         with ui.row():
@@ -359,7 +378,7 @@ class InventarioPanel(sdk.Editor):
 
     def _confirmar(self, ui: UI, fila: dict) -> None:
         ui.label(f"¿Archivar «{fila['nombre']}»?", "title")
-        ui.label("Dejará de aparecer en las listas y en los formularios. No se borra nada: puedes restaurarlo "
+        ui.label("Dejará de aparecer en la lista de equipos. No se borra nada: puedes restaurarlo "
                  "desde «Archivados».")
         with ui.row():
             ui.button("Archivar", "equipo.archivar", {"id": fila["id"]})

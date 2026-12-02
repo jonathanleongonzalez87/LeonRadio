@@ -120,7 +120,7 @@ def test_equipo_crear_y_normaliza(host):
 
 @pytest.mark.parametrize("valores, mensaje", [
     ({"nombre": ""}, "falta «nombre»"),
-    ({"nombre": "  consola principal "}, "ya existe un equipo con ese nombre"),
+    ({"nombre": "  consola principal "}, "ya existe un equipo con ese nombre (revisa también «Archivados»)"),
     ({"nombre": "Otro", "categoria": "guitarra"}, "elige una categoría de la lista"),
     ({"nombre": "Otro", "estado": "roto"}, "elige un estado de la lista"),
     ({"nombre": "Otro", "valor_cop": -5}, "el valor debe ser un monto en pesos, por ejemplo 1.500.000"),
@@ -138,6 +138,14 @@ def test_equipo_validaciones(host, valores, mensaje):
         run(host, "equipo.crear", **valores)
     assert str(exc.value) == mensaje
     assert host.db.execute("SELECT COUNT(*) FROM equipo").fetchone()[0] == antes
+
+
+def test_equipo_fecha_anterior_a_2000(host):
+    """Un equipo viejo se registra con su fecha real (desde 1970), no solo desde 2000 como los contratos."""
+    eid = crear(host, nombre="Consola Vieja", fecha_adquisicion="1995-05-10")
+    assert host.entities.get("equipo", eid)["fecha_adquisicion"] == "1995-05-10"
+    with pytest.raises(ValueError, match="debe ser una fecha entre 1970 y 2100"):
+        run(host, "equipo.crear", nombre="Más Vieja", fecha_adquisicion="1969-12-31")
 
 
 def test_equipo_editar_combina(host):
@@ -158,7 +166,7 @@ def test_archivar_no_borra(host):
         run(host, "equipo.editar", id=eid, estado="operativo")
     run(host, "equipo.restaurar", id=eid)
     assert host.entities.list("equipo")["total"] == 1
-    assert host.state["produccion.inv_listo"] == "«Audífonos Cabina» restaurado."
+    assert host.state["produccion.inv_listo"] == "«Audífonos Cabina» restaurado. Vuelve a estar en «Activos»."
 
 
 def test_sin_datos_personales_en_equipo(host):
@@ -179,7 +187,7 @@ def test_rest_equipo_error_400_sin_sql(tmp_path, monkeypatch):
         ok = c.post("/api/commands/equipo.crear", json={"args": {"nombre": "Micrófono Estudio A"}})
         assert ok.status_code == 200
         dup = c.post("/api/commands/equipo.crear", json={"args": {"nombre": "micrófono estudio a"}})
-        assert dup.status_code == 400 and dup.json()["detail"] == "ya existe un equipo con ese nombre"
+        assert dup.status_code == 400 and dup.json()["detail"] == "ya existe un equipo con ese nombre (revisa también «Archivados»)"
         for col in ("sqlite", "select", "integrityerror"):
             assert col not in dup.text.lower()
 
@@ -213,7 +221,7 @@ def test_panel_inventario_tabla_y_formulario(host):
     tabs = next(n for n in _walk(tree) if n["t"] == "tabs")
     assert [t["label"] for t in tabs["tabs"]] == ["Equipos"]
     table = next(n for n in _walk(tree) if n["t"] == "table")
-    assert table["columns"] == ["Nombre", "Categoría", "Ubicación", "Estado", "Valor", "Acciones"]
+    assert table["columns"] == ["Nombre", "Categoría", "Ubicación", "Estado", "Valor (COP)", "Acciones"]
     assert len(table["rows"]) == 2
     fila = next(r for r in table["rows"] if r[0] == "Micrófono Estudio A")
     assert fila[1] == "Micrófono" and fila[2] == "Estudio A" and fila[3] == "Operativo" and fila[4] == "$ 1.500.000"
