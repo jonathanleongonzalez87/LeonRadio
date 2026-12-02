@@ -8,7 +8,7 @@ from ..panel import make_panel
 
 def register(host: sdk.Host) -> None:
     from ...entities import register_crud     # import tardío: db importa este paquete (ver db.py) antes que entities
-    from . import catalogo, entidades, panel_parrilla, parrilla
+    from . import catalogo, entidades, formulas, panel_parrilla, parrilla, rankings
 
     sdk.register_editor(make_panel("programacion"))
     for entity in entidades.ALL:
@@ -16,6 +16,8 @@ def register(host: sdk.Host) -> None:
     register_crud(host, "programacion", ["artista", "album", "genero"])   # Pieza no: la escribe el escáner
     catalogo.register(host)
     parrilla.register(host)
+    formulas.register(host)
+    rankings.register(host)
     sdk.register_editor(panel_parrilla.ParrillaPanel)
     try:
         catalogo.sync(host)
