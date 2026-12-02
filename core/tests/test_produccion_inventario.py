@@ -219,7 +219,7 @@ def test_panel_inventario_tabla_y_formulario(host):
     assert host.editors["produccion.inventario"][0].icon == "▤"
     tree = host.draw_editor("produccion.inventario")
     tabs = next(n for n in _walk(tree) if n["t"] == "tabs")
-    assert [t["label"] for t in tabs["tabs"]] == ["Equipos"]
+    assert [t["label"] for t in tabs["tabs"]] == ["Equipos", "Mantenimientos"]
     table = next(n for n in _walk(tree) if n["t"] == "table")
     assert table["columns"] == ["Nombre", "Categoría", "Ubicación", "Estado", "Valor (COP)", "Acciones"]
     assert len(table["rows"]) == 2
