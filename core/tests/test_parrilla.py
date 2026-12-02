@@ -391,7 +391,7 @@ def test_panel_parrilla(host):
     assert host.editors["programacion.parrilla"][0].station == "programacion"
     tree = host.draw_editor("programacion.parrilla")
     tabs = next(n for n in _walk(tree) if n["t"] == "tabs")
-    assert [t["label"] for t in tabs["tabs"]] == ["Semana", "Relojes", "Franjas", "Categorías", "Momentos"]
+    assert [t["label"] for t in tabs["tabs"]] == ["Semana", "Relojes", "Franjas", "Categorías", "Momentos", "Fórmulas", "Rankings"]
     nodo = next(n for n in _tab(tree, "Semana") if n["t"] == "custom" and n["component"] == "semana")
     bl = nodo["props"]["bloques"]
     assert {(b["dia"], b["tipo"], b["titulo"]) for b in bl} == (

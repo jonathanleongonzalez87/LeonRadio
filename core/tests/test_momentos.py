@@ -74,7 +74,7 @@ def test_m14_desde_v13_conserva_todo_y_siembra(v13_db):
     conn = db.connect(v13_db)
     assert db.version(conn) == len(db.MIGRATIONS) >= 14
     for t in VIEJAS:                                                   # fila por fila, columnas anteriores
-        assert tabla(conn, t, sin=("momento_id",)) == antes[t], t
+        assert tabla(conn, t, sin=("momento_id", "formula_id")) == antes[t], t   # m15 suma reloj.formula_id
     assert conn.execute("SELECT COUNT(*) FROM reloj_slot").fetchone()[0] == 12
     assert conn.execute("SELECT COUNT(*) FROM reloj_slot WHERE momento_id IS NULL").fetchone()[0] == 12
     filas = conn.execute("SELECT * FROM momento ORDER BY id").fetchall()
