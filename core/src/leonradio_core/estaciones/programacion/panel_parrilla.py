@@ -9,14 +9,17 @@ from ...entities import norm
 from ...uischema import UI
 from . import dimensiones, momentos
 from . import parrilla as P
+from .panel_formulas import FormulasMixin, marca_origen
 
 PESTANAS = (("semana", "Semana"), ("reloj", "Relojes"), ("daypart", "Franjas"), ("categoria", "Categorías"),
-            ("momento", "Momentos"))
+            ("momento", "Momentos"), ("formula", "Fórmulas"), ("ranking", "Rankings"))
 NUEVO = {"daypart": "Nueva franja", "reloj": "Nuevo reloj", "slot": "Nuevo espacio", "parrilla": "Nueva asignación",
-         "categoria": "Nueva categoría", "semana": "Nueva semana", "momento": "Nuevo momento"}
+         "categoria": "Nueva categoría", "semana": "Nueva semana", "momento": "Nuevo momento", "formula": "Nueva fórmula",
+         "ranking": "Nuevo ranking"}
 SIN_ARCHIVADOS = {"daypart": "No hay franjas archivadas.", "reloj": "No hay relojes archivados.",
                   "categoria": "No hay categorías archivadas.", "parrilla": "No hay asignaciones archivadas.",
-                  "momento": "No hay momentos archivados."}
+                  "momento": "No hay momentos archivados.", "formula": "No hay fórmulas archivadas.",
+                  "ranking": "No hay rankings archivados."}
 DIAS_CORTOS = ("Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom")
 ERROR = "No se pudo cargar la parrilla. Vuelve a intentarlo; si sigue igual, avisa a quien administra la plataforma."
 
@@ -29,8 +32,9 @@ def _leer(ctx: sdk.Context) -> dict:
     ents = ctx.entities
     d = {e: P.todas(ents, e, include_archived=True)
          for e in ("semana", "daypart", "reloj", "reloj_slot", "parrilla", "parrilla_hora", "categoria", "categoria_criterio", "programa",
-                                                                "momento")}
-    d["por_id"] = {e: {r["id"]: r for r in d[e]} for e in ("semana", "daypart", "reloj", "categoria", "programa", "momento")}
+                                                                "momento", "formula", "formula_paso", "ranking", "ranking_item")}
+    d["por_id"] = {e: {r["id"]: r for r in d[e]}
+                   for e in ("semana", "daypart", "reloj", "categoria", "programa", "momento", "formula", "ranking")}
     d["horarios"] = P.horarios_de(ents)                   # ajustes por día de las franjas: {(franja, día): fila}
     d["sueltas"] = {}                                     # relojes de horas sueltas de filas activas: {fila: {hora: reloj}}
     for h in d["parrilla_hora"]:
@@ -49,7 +53,7 @@ def _select(key: str, label: str, value: str, opciones: list[str]) -> dict:
     return {"key": key, "label": label, "kind": "select", "value": value or opciones[0], "options": opciones}
 
 
-class ParrillaPanel(sdk.Editor):
+class ParrillaPanel(FormulasMixin, sdk.Editor):
     id, label, icon = "programacion.parrilla", "Parrilla", "▦"
     station = "programacion"
 
@@ -78,7 +82,8 @@ class ParrillaPanel(sdk.Editor):
     def _avisos(ui: UI, ctx: sdk.Context, clave: str) -> None:
         st = ctx.state
         propias = {"semana": ("parrilla", "semana"), "reloj": ("reloj", "slot"), "daypart": ("daypart",),
-                   "categoria": ("categoria",), "momento": ("momento",)}[clave]
+                   "categoria": ("categoria",), "momento": ("momento",), "formula": ("formula",),
+                   "ranking": ("ranking",)}[clave]
         if st.get("parrilla.aviso_de") in (*propias, None):
             if st.get("parrilla.aviso"):
                 ui.label(st["parrilla.aviso"], "warn")
@@ -128,6 +133,13 @@ class ParrillaPanel(sdk.Editor):
             self._criterios(ui, ctx, d, fila)
         if e == "momento":
             self._color_momento(ui, d, fila, valores)
+        if e == "formula":
+            self._extras_formula(ui, ctx, d, fila, valores)
+        if e == "ranking":
+            self._extras_ranking(ui, ctx, d, fila)
+        if e == "reloj":
+            ui.label("«Fórmula de música» se aplica a los espacios de música que no tengan categoría propia. Se crean en la "
+                     "pestaña «Fórmulas».", "muted")
         ui.label("Rellena los campos y pulsa «Guardar»." if borrador is not None
                  else "Los cambios se guardan al salir de cada campo.", "muted")
         with ui.row():
@@ -327,8 +339,14 @@ class ParrillaPanel(sdk.Editor):
         if abierto is None or archivados:
             return
         ui.separator()
+        musica, linea, avisos = self._musica_del_reloj(ctx, d, abierto)
+        if linea:
+            ui.label(linea, "muted")
+        for aviso in avisos:
+            ui.label(aviso, "warn")
+        res = {m["slot_id"]: m for m in musica or []}
         ui.custom("reloj", **P.geometria_reloj(abierto["nombre"], [x for x in activos if x["reloj_id"] == abierto["id"]],
-                                               d["por_id"]["categoria"], d["por_id"]["momento"]), command="parrilla.ver",
+                                               d["por_id"]["categoria"], d["por_id"]["momento"], musica), command="parrilla.ver",
                   al_aire=P.reloj_al_aire(_Anfitrion(ctx, d), abierto["id"], d["ahora"]),
                   abierto=self._espacio_abierto(ctx, abierto["id"], d),
                   vacio_texto="Este reloj no tiene espacios. Agrega el primero con «Nuevo espacio».")
@@ -347,7 +365,8 @@ class ParrillaPanel(sdk.Editor):
         rows = []
         for n, s in enumerate(todos, 1):
             cat = d["por_id"]["categoria"].get(s["categoria_id"]) if s["categoria_id"] else None
-            detalle = " · ".join(x for x in (cat["nombre"] if cat else None, s["etiqueta"]) if x) or "—"
+            marca = marca_origen(res.get(s["id"]), d["por_id"]["categoria"])
+            detalle = " · ".join(x for x in (marca or (cat["nombre"] if cat else None), s["etiqueta"]) if x) or "—"
             if ver_arch:
                 acc = UI.actions(("Restaurar", "slot.restaurar", {"id": s["id"]}))
             else:
@@ -490,13 +509,17 @@ class ParrillaPanel(sdk.Editor):
         if e == "daypart":
             return {"nombre": fila["nombre"], "desde": fila["desde"], "hasta": fila["hasta"]}
         if e == "reloj":
-            return {"nombre": fila["nombre"], "notas": fila["notas"] or ""}
+            return {"nombre": fila["nombre"], "notas": fila["notas"] or "", "formula_id": self._nombre_formula(d, fila)}
         if e == "categoria":
             return {"nombre": fila["nombre"], "descripcion": fila["descripcion"] or ""}
         if e == "semana":
             return {"nombre": fila["nombre"], "vigente_desde": P.fecha_corta(fila["vigente_desde"]),
                     "vigente_hasta": P.fecha_corta(fila["vigente_hasta"]) if fila["vigente_hasta"] else "",
                     "notas": fila["notas"] or ""}
+        if e == "formula":
+            return self._valores_formula(d, fila)
+        if e == "ranking":
+            return self._valores_ranking(d, fila)
         if e == "momento":
             return {"nombre": fila["nombre"], "descripcion": fila["descripcion"] or "",
                     "comportamiento": momentos.COMPORTAMIENTOS[fila["comportamiento"]],
@@ -542,9 +565,16 @@ class ParrillaPanel(sdk.Editor):
                 _texto("", "vigente_hasta", "Vigente hasta (opcional)", v.get("vigente_hasta", ""), "DD/MM/AAAA"),
                 _texto("", "notas", "Notas", v.get("notas", ""), "Opcional")]
 
+    @staticmethod
+    def _nombre_formula(d: dict, fila: dict) -> str:
+        f = d["por_id"]["formula"].get(fila.get("formula_id")) if fila.get("formula_id") else None
+        return "" if f is None else f["nombre"] + (" (archivada)" if f["archived"] else "")
+
     def _campos_reloj(self, d: dict, v: dict) -> list[dict]:
+        nombres = sorted((f["nombre"] for f in d["formula"] if not f["archived"]), key=norm)
         return [_texto("", "nombre", "Nombre", v.get("nombre", ""), "Por ejemplo Reloj Rock Uno"),
-                _texto("", "notas", "Notas", v.get("notas", ""), "Opcional")]
+                _texto("", "notas", "Notas", v.get("notas", ""), "Opcional"),
+                _select("formula_id", "Fórmula de música", v.get("formula_id") or "(sin fórmula)", ["(sin fórmula)", *nombres])]
 
     def _campos_categoria(self, d: dict, v: dict) -> list[dict]:
         return [_texto("", "nombre", "Nombre", v.get("nombre", ""), "Por ejemplo Rock de los 80"),

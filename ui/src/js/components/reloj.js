@@ -4,7 +4,7 @@
 // y una subesfera central con el nombre y el total. La geometría la calcula Python; aquí solo se dibuja.
 // Props (JSON, no de confianza: setAttribute/textContent y números/hex validados):
 //   nombre, total_s, texto_total, cunas [{id, n, tipo_nombre (el nombre del momento, o la etiqueta del tipo), protegido (bool), categoria,
-//   etiqueta, ang_desde, ang_hasta, rango, dur, color, tinta}],
+//   etiqueta, ang_desde, ang_hasta, rango, dur, color, tinta, origen ("formula" | "espacio" | "" = sin fórmula), posicion (puesto del Top, 0 si no hay)}],
 //   vacio {ang_desde, ang_hasta, texto} | null, sobran_s, texto_sobran, al_aire {minuto, angulo} | null, abierto (id del espacio
 //   abierto en edición) | null, command, vacio_texto
 import { runCommand } from "../api.js";
@@ -24,6 +24,12 @@ const sv = (tag, attrs = {}, text) => {
 const pt = (r, deg) => { const a = (deg * Math.PI) / 180; return [CX + r * Math.sin(a), CY - r * Math.cos(a)]; };
 const f = (n) => n.toFixed(2);
 const corto = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+
+function marcaCategoria(c) {                           // «Inglés (fórmula)», «Top n.º 7 (fórmula)», «Rock (propia)»; sin fórmula, la categoría sola
+  if (c.origen === "formula" && c.pos > 0) return `Top n.º ${c.pos} (fórmula)`;
+  if (!c.cat || !c.origen) return c.cat;
+  return `${c.cat} (${c.origen === "formula" ? "fórmula" : "propia"})`;
+}
 
 function renglones(nombre) {                            // hasta 2 renglones balanceados por palabras
   const t = nombre.trim().replace(/\s+/g, " ");
@@ -138,16 +144,17 @@ export function reloj(props, ctx) {
     id: Number.isInteger(c?.id) ? c.id : null, n: num(c?.n, 0, 9999), a0: num(c?.ang_desde, 0, 360), a1: num(c?.ang_hasta, 0, 360),
     tipo: String(c?.tipo_nombre ?? ""), prot: c?.protegido === true, cat: String(c?.categoria ?? ""), etq: String(c?.etiqueta ?? ""),
     rango: String(c?.rango ?? ""), dur: String(c?.dur ?? ""), color: HEX.test(c?.color) ? c.color : "#6B625A", claro: c?.tinta === "claro",
-  })).filter((c) => c.a1 > c.a0);
+    origen: c?.origen === "formula" || c?.origen === "espacio" ? c.origen : "", pos: num(c?.posicion, 0, 200),
+  })).map((c) => ({ ...c, marca: marcaCategoria(c) })).filter((c) => c.a1 > c.a0);
   const legend = el("div", "rel-leyenda");
   const par = (g, row, on) => { g.classList.toggle("hov", on); row.classList.toggle("hov", on); svg.classList.toggle("dim", on); };
   cunas.forEach((c) => {
     const sel = c.id !== null && c.id === abierto;
-    const descr = [`Espacio ${c.n}`, c.tipo, c.prot ? "protegido" : "", c.cat, c.etq, `${c.rango} (${c.dur})`].filter(Boolean).join(" · ");
+    const descr = [`Espacio ${c.n}`, c.tipo, c.prot ? "protegido" : "", c.marca, c.etq, `${c.rango} (${c.dur})`].filter(Boolean).join(" · ");
     const g = sv("g", { class: `rel-cuna${sel ? " sel" : ""}${c.prot ? " rel-prot" : ""}`, role: "button", tabindex: 0, "aria-label": descr, "aria-pressed": sel });
     if (sel) g.setAttribute("aria-current", "true");
     g.append(sv("title", {}, descr), sv("path", { d: cuna(c.a0, c.a1), fill: c.color, "fill-opacity": 0.85, class: "rel-fill" }));
-    if (c.cat) g.append(sv("path", { d: cuna(c.a0, c.a1), fill: `url(#${uid}h)`, class: "rel-hatch" }));   // rayado = tiene categoría
+    if (c.marca) g.append(sv("path", { d: cuna(c.a0, c.a1), fill: `url(#${uid}h)`, class: "rel-hatch" }));   // rayado = tiene categoría
     if (c.a1 - c.a0 >= 11) {
       const [tx, ty] = pt((R_OUT + R_IN) / 2, (c.a0 + c.a1) / 2);
       g.append(sv("text", { x: f(tx), y: f(ty + 4), class: `rel-n${c.claro ? " claro" : ""}`, "text-anchor": "middle" }, String(c.n)));
@@ -170,7 +177,7 @@ export function reloj(props, ctx) {
     row.addEventListener("blur", () => par(g, row, false));
     svg.append(g);
     const sw = el("span", "rel-sw"); sw.style.background = c.color;
-    row.append(sw, el("span", "rel-fila-txt", [`${c.n}`, c.tipo, c.prot ? "protegido" : "", c.cat || c.etq, c.rango, c.dur].filter(Boolean).join(" · ")));
+    row.append(sw, el("span", "rel-fila-txt", [`${c.n}`, c.tipo, c.prot ? "protegido" : "", c.marca || c.etq, c.rango, c.dur].filter(Boolean).join(" · ")));
     legend.append(row);
   });
   const vacio = props.vacio && typeof props.vacio === "object" ? props.vacio : null;
