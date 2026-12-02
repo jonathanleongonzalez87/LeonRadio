@@ -4,7 +4,8 @@
 // y una subesfera central con el nombre y el total. La geometría la calcula Python; aquí solo se dibuja.
 // Props (JSON, no de confianza: setAttribute/textContent y números/hex validados):
 //   nombre, total_s, texto_total, cunas [{id, n, tipo_nombre (el nombre del momento, o la etiqueta del tipo), protegido (bool), categoria,
-//   etiqueta, ang_desde, ang_hasta, rango, dur, color, tinta, origen ("formula" | "espacio" | "" = sin fórmula), posicion (puesto del Top, 0 si no hay)}],
+//   etiqueta, ang_desde, ang_hasta, rango, dur, color, tinta, origen ("formula" | "espacio" | "" = sin fórmula), posicion (puesto del Top, 0 si no hay),
+//   canciones (solo un BLOQUE de música: el nombre de cada canción estimada; sigue siendo una sola cuña)}],
 //   vacio {ang_desde, ang_hasta, texto} | null, sobran_s, texto_sobran, al_aire {minuto, angulo} | null, abierto (id del espacio
 //   abierto en edición) | null, command, vacio_texto
 import { runCommand } from "../api.js";
@@ -29,6 +30,13 @@ function marcaCategoria(c) {                           // «Inglés (fórmula)»
   if (c.origen === "formula" && c.pos > 0) return `Top n.º ${c.pos} (fórmula)`;
   if (!c.cat || !c.origen) return c.cat;
   return `${c.cat} (${c.origen === "formula" ? "fórmula" : "propia"})`;
+}
+
+function marcaBloque(c, completa) {                    // «12 canciones (fórmula) · Rock Anglo · Rock en Castellano · …» (corta: 4 y «…»)
+  const n = c.canciones.length, quien = c.origen === "espacio" ? "propia" : "fórmula";
+  if (c.origen === "espacio") return `${n} canciones (${quien}) · ${c.cat}`;
+  const lista = !completa && n > 4 ? [...c.canciones.slice(0, 4), "…"] : c.canciones;
+  return `${n} canciones (${quien}) · ${lista.join(" · ")}`;
 }
 
 function renglones(nombre) {                            // hasta 2 renglones balanceados por palabras
@@ -145,12 +153,14 @@ export function reloj(props, ctx) {
     tipo: String(c?.tipo_nombre ?? ""), prot: c?.protegido === true, cat: String(c?.categoria ?? ""), etq: String(c?.etiqueta ?? ""),
     rango: String(c?.rango ?? ""), dur: String(c?.dur ?? ""), color: HEX.test(c?.color) ? c.color : "#6B625A", claro: c?.tinta === "claro",
     origen: c?.origen === "formula" || c?.origen === "espacio" ? c.origen : "", pos: num(c?.posicion, 0, 200),
-  })).map((c) => ({ ...c, marca: marcaCategoria(c) })).filter((c) => c.a1 > c.a0);
+    canciones: Array.isArray(c?.canciones) && c.canciones.length > 1 ? c.canciones.slice(0, 60).map((x) => corto(String(x ?? ""), 40)) : null,
+  })).map((c) => (c.canciones ? { ...c, marca: marcaBloque(c, false), completa: marcaBloque(c, true) } : { ...c, marca: marcaCategoria(c), completa: marcaCategoria(c) }))
+    .filter((c) => c.a1 > c.a0);
   const legend = el("div", "rel-leyenda");
   const par = (g, row, on) => { g.classList.toggle("hov", on); row.classList.toggle("hov", on); svg.classList.toggle("dim", on); };
   cunas.forEach((c) => {
     const sel = c.id !== null && c.id === abierto;
-    const descr = [`Espacio ${c.n}`, c.tipo, c.prot ? "protegido" : "", c.marca, c.etq, `${c.rango} (${c.dur})`].filter(Boolean).join(" · ");
+    const descr = [`Espacio ${c.n}`, c.tipo, c.prot ? "protegido" : "", c.completa, c.etq, `${c.rango} (${c.dur})`].filter(Boolean).join(" · ");
     const g = sv("g", { class: `rel-cuna${sel ? " sel" : ""}${c.prot ? " rel-prot" : ""}`, role: "button", tabindex: 0, "aria-label": descr, "aria-pressed": sel });
     if (sel) g.setAttribute("aria-current", "true");
     g.append(sv("title", {}, descr), sv("path", { d: cuna(c.a0, c.a1), fill: c.color, "fill-opacity": 0.85, class: "rel-fill" }));
@@ -160,6 +170,7 @@ export function reloj(props, ctx) {
       g.append(sv("text", { x: f(tx), y: f(ty + 4), class: `rel-n${c.claro ? " claro" : ""}`, "text-anchor": "middle" }, String(c.n)));
     }
     const row = el(c.id !== null ? "button" : "div", `rel-fila${sel ? " sel" : ""}`);
+    if (c.canciones) row.title = descr;
     if (c.id !== null) { row.type = "button"; row.setAttribute("aria-pressed", String(sel)); }
     if (sel) row.setAttribute("aria-current", "true");
     if (c.id !== null) {

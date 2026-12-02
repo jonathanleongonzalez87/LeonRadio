@@ -102,7 +102,11 @@ def test_declaraciones_y_solo_agrega(host):
               entidades.CATEGORIA_CRITERIO, entidades.SEMANA):
         assert entities.check_declaration(host.db, e) == [], e.name
     for f in PROG.glob("*.py"):
-        assert not re.search(r"DROP TABLE|RENAME|DELETE FROM", f.read_text(encoding="utf-8")), f.name
+        texto = f.read_text(encoding="utf-8")
+        if f.name == "migraciones.py":               # la única que reconstruye una tabla: m16 (A4d-bloque, tope de 60:00 en música)
+            ini = texto.index("def m16_bloque_musica")
+            texto = texto[:ini] + texto[texto.index("# A4d-1: catálogo inicial"):]
+        assert not re.search(r"DROP TABLE|RENAME|DELETE FROM", texto), f.name
 
 
 def test_checks_de_la_tabla_parrilla(host):

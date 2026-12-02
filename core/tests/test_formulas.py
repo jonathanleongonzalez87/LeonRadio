@@ -187,7 +187,7 @@ def test_m15_desde_v14_solo_agrega(v14_db):
     antes = {t: tabla(viejo, t) for t in VIEJAS}
     viejo.close()
     conn = db.connect(v14_db)
-    assert db.version(conn) == len(db.MIGRATIONS) == 15
+    assert db.version(conn) == len(db.MIGRATIONS) >= 15
     for t in NUEVAS:                                                    # vacías: no se siembra nada
         assert conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] == 0, t
     assert conn.execute("SELECT COUNT(*) FROM reloj WHERE formula_id IS NULL").fetchone()[0] == 2
@@ -249,7 +249,7 @@ def test_celdas_identicas_tras_migrar_a_v15(tmp_path):
     v10.crear(tmp_path / "v10.db")
     h = sdk.Host(str(tmp_path / "v10.db"))
     estaciones.register_all(h)
-    assert db.version(h.db) == 15
+    assert db.version(h.db) == len(db.MIGRATIONS) >= 15
     base = json.loads((DATOS / "celdas_v10.json").read_text(encoding="utf-8"))
     despues = v10.celdas(h)
     assert len(base) == len(despues) == 336 and [(a, b) for a, b in zip(base, despues) if a != b] == []

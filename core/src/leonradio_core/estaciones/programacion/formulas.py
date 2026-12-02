@@ -19,6 +19,9 @@ MAX_NOMBRE = 80
 MAX_TEXTO = 2000
 TIPOS = {"patron": "Patrón de categorías", "top": "Top con ranking"}
 SENTIDOS = {"regresivo": "Cuenta regresiva", "progresivo": "En orden"}
+# A4d-bloque: una canción dura ~4:00 (estimación; A4b usará las duraciones reales al llenar el bloque). Un espacio de música de hasta
+# 1,5 × esto (6:00) es UNA canción; si es mayor es un BLOQUE de `max(2, round(duracion / 240))` canciones estimadas.
+DURACION_CANCION_S = 240
 
 
 # -- funciones puras -----------------------------------------------------------------------------------------------------
@@ -30,14 +33,25 @@ def expandir(pasos: list[dict]) -> list[int]:
     return out
 
 
-def resolver_musica(reloj: dict, offset: int = 0) -> list[dict]:
-    """Una entrada por espacio de MÚSICA del reloj, en orden: `{n, slot_id, categoria_id, origen, posicion, pieza_id}`.
+def canciones_de(duracion_s) -> int:
+    """Cuántas canciones estimadas caben en un espacio de música de esa duración (sin dato = 1). Hasta 360 s es una; más, un
+    bloque de `max(2, round(duracion / 240))` (redondeo al par más cercano: 3000 s = 12,5 → 12)."""
+    if not isinstance(duracion_s, (int, float)) or isinstance(duracion_s, bool) or duracion_s <= 1.5 * DURACION_CANCION_S:
+        return 1
+    return max(2, round(duracion_s / DURACION_CANCION_S))
 
-    `reloj` = `{"slots": [{id, orden, tipo, categoria_id}] (solo activos), "formula": None | {"tipo": "patron", "pasos": [...]} |
-    {"tipo": "top", "sentido", "ranking": {"tamano", "items": {posicion: pieza_id}}}}`. `origen`: `"espacio"` (categoría propia),
-    `"formula"` o `None`. Un contador `k` (arranca en `offset`) avanza solo en los espacios libres (sin categoría propia): el
-    espacio con categoría propia manda y NO gasta turno. Patrón: `expandido[k % largo]`; Top regresivo: posición `tamano - k`;
-    progresivo: `k + 1`; fuera de `1..tamano` queda `None` (nada se repite ni se rellena)."""
+
+def resolver_musica(reloj: dict, offset: int = 0) -> list[dict]:
+    """Una entrada por espacio de MÚSICA del reloj, en orden: `{n, slot_id, categoria_id, origen, posicion, pieza_id, canciones}`.
+
+    `reloj` = `{"slots": [{id, orden, tipo, categoria_id, duracion_obj_s?}] (solo activos), "formula": None | {"tipo": "patron",
+    "pasos": [...]} | {"tipo": "top", "sentido", "ranking": {"tamano", "items": {posicion: pieza_id}}}}`. `origen`: `"espacio"`
+    (categoría propia), `"formula"` o `None`. `canciones` (A4d-bloque): una `{categoria_id, origen, posicion, pieza_id}` por canción
+    estimada del espacio (`canciones_de(duracion_obj_s)`; sin duración, una); los campos de arriba son los de la PRIMERA, así que un
+    espacio de una canción queda idéntico a antes. Un contador `k` (arranca en `offset`) avanza canción a canción por TODO el
+    reloj, solo en las canciones libres (sin categoría propia): el espacio con categoría propia manda en todas las suyas y NO gasta
+    turno. Patrón: `expandido[k % largo]`; Top regresivo: posición `tamano - k`; progresivo: `k + 1`; fuera de `1..tamano` queda
+    `None` (nada se repite ni se rellena)."""
     if isinstance(offset, bool) or not isinstance(offset, int) or offset < 0:
         raise ValueError("el desplazamiento debe ser un entero desde 0")
     formula = reloj.get("formula")
@@ -47,19 +61,22 @@ def resolver_musica(reloj: dict, offset: int = 0) -> list[dict]:
         if s["tipo"] != "musica":
             continue
         n += 1
-        fila = {"n": n, "slot_id": s["id"], "categoria_id": None, "origen": None, "posicion": None, "pieza_id": None}
-        if s.get("categoria_id") is not None:
-            fila.update(categoria_id=s["categoria_id"], origen="espacio")
-        elif formula and formula["tipo"] == "patron" and patron:
-            fila.update(categoria_id=patron[k % len(patron)], origen="formula")
-            k += 1
-        elif formula and formula["tipo"] == "top":
-            r = formula["ranking"]
-            pos = r["tamano"] - k if formula.get("sentido", "regresivo") == "regresivo" else k + 1
-            k += 1
-            if 1 <= pos <= r["tamano"]:
-                fila.update(origen="formula", posicion=pos, pieza_id=r["items"].get(pos))
-        out.append(fila)
+        canciones = []
+        for _ in range(canciones_de(s.get("duracion_obj_s"))):
+            c = {"categoria_id": None, "origen": None, "posicion": None, "pieza_id": None}
+            if s.get("categoria_id") is not None:
+                c.update(categoria_id=s["categoria_id"], origen="espacio")
+            elif formula and formula["tipo"] == "patron" and patron:
+                c.update(categoria_id=patron[k % len(patron)], origen="formula")
+                k += 1
+            elif formula and formula["tipo"] == "top":
+                r = formula["ranking"]
+                pos = r["tamano"] - k if formula.get("sentido", "regresivo") == "regresivo" else k + 1
+                k += 1
+                if 1 <= pos <= r["tamano"]:
+                    c.update(origen="formula", posicion=pos, pieza_id=r["items"].get(pos))
+            canciones.append(c)
+        out.append({"n": n, "slot_id": s["id"], **canciones[0], "canciones": canciones})
     return out
 
 
@@ -82,6 +99,24 @@ def posicion_top(reloj: dict, n: int, offset: int = 0) -> int | None:
     return _entrada(reloj, n, offset)["posicion"]
 
 
+def canciones_del_espacio(reloj: dict, n: int, offset: int = 0) -> list[dict]:
+    """Las canciones estimadas del n-ésimo espacio de música (n desde 1): `[{categoria_id, origen, posicion, pieza_id}, …]`. Lo que
+    A4b usa para llenar un bloque: una por una, con su categoría o su pieza fijada. `ValueError` si el espacio no existe."""
+    return _entrada(reloj, n, offset)["canciones"]
+
+
+def texto_canciones(reloj: dict) -> str:
+    """«12 canciones» (todo espacios de una canción), «12 canciones + 1» (un bloque de 12 y un espacio de una canción) o `""` si no
+    hay música. Cada bloque suma su cantidad; los espacios de una canción se cuentan juntos al final."""
+    cant = [canciones_de(s.get("duracion_obj_s")) for s in reloj["slots"] if s["tipo"] == "musica"]
+    bloques, sueltas = [c for c in cant if c > 1], sum(1 for c in cant if c == 1)
+    if not cant:
+        return ""
+    if not bloques:
+        return f"{sueltas} canción" if sueltas == 1 else f"{sueltas} canciones"
+    return " + ".join([f"{b} canciones" if i == 0 else str(b) for i, b in enumerate(bloques)] + ([str(sueltas)] if sueltas else []))
+
+
 def _corto(texto: str, n: int = 14) -> str:
     return texto if len(texto) <= n else texto[:n - 1] + "…"
 
@@ -102,6 +137,23 @@ def vista_previa(formula: dict, categorias: dict, total: int = 12) -> str:
     return lista
 
 
+def vista_bloque(formula: dict, categorias: dict, duracion_s: int, offset: int = 0) -> str:
+    """Un bloque de esa duración con la fórmula: «50:00 ≈ 12 canciones: Español · Inglés · …» (como `vista_previa`, desde `offset`);
+    `""` si la duración es de una sola canción."""
+    n = canciones_de(duracion_s)
+    if n == 1:
+        return ""
+    r = resolver_musica({"slots": [{"id": 1, "orden": 1, "tipo": "musica", "categoria_id": None, "duracion_obj_s": duracion_s}],
+                         "formula": formula}, offset)[0]["canciones"]
+    if formula["tipo"] == "patron":
+        c = lambda i: categorias.get(i) or {}  # noqa: E731
+        txt = " · ".join(_corto(c(x["categoria_id"])["nombre"]) if c(x["categoria_id"]).get("nombre") else "(categoría no disponible)"
+                         for x in r)
+    else:
+        txt = " · ".join(f"n.º {x['posicion']}" if x["posicion"] else "libre" for x in r)
+    return f"{duracion_s // 60}:{duracion_s % 60:02d} ≈ {n} canciones: {txt}"
+
+
 def avisos_reloj(reloj: dict, formula_ok: dict) -> list[str]:
     """Avisos (nunca errores) de un reloj con fórmula. `formula_ok`: `{"nombre", "usable": bool}`; si no es usable el reloj no
     la aplica (`reloj["formula"]` va como `None`) y solo se avisa eso."""
@@ -113,16 +165,19 @@ def avisos_reloj(reloj: dict, formula_ok: dict) -> list[str]:
     if not musica:
         return ["este reloj no tiene espacios de música: la fórmula no se usa"]
     libres = [s for s in musica if s.get("categoria_id") is None]
+    hay_bloque = any(canciones_de(s.get("duracion_obj_s")) > 1 for s in musica)
     if not libres:
         return ["todos los espacios de música tienen categoría propia: la fórmula no se usa"]
     formula, avisos = reloj.get("formula"), []
     if formula and formula["tipo"] == "top":
         r = formula["ranking"]
-        t, libre = r["tamano"], len(libres)
+        t, libre = r["tamano"], sum(canciones_de(s.get("duracion_obj_s")) for s in libres)   # canciones (A4d-bloque), no espacios
+        unidad = "canciones" if hay_bloque else "espacios"
         if libre > t:
-            avisos.append(f"solo se cubren {t} de {libre} espacios con el Top {t}: los demás quedan sin pieza fijada")
+            avisos.append(f"solo se cubren {t} de {libre} {unidad} con el Top {t}: los demás quedan sin pieza fijada")
         elif libre < t:
-            avisos.append(f"solo se cubren {libre} de {t} posiciones del Top {t}: el reloj tiene pocos espacios de música")
+            avisos.append(f"solo se cubren {libre} de {t} posiciones del Top {t}: el reloj tiene pocas canciones" if hay_bloque
+                          else f"solo se cubren {libre} de {t} posiciones del Top {t}: el reloj tiene pocos espacios de música")
         vacias = sum(1 for p in range(1, t + 1) if p not in r["items"])
         if vacias:
             avisos.append(f"el ranking tiene {vacias} posicion{'es' if vacias != 1 else ''} sin pieza")
@@ -171,7 +226,8 @@ def reloj_plano(reg, reloj: dict) -> dict:
     from .parrilla import todas
     slots = todas(reg, "reloj_slot", where={"reloj_id": reloj["id"]})
     formula = reg.get("formula", reloj["formula_id"]) if reloj.get("formula_id") else None
-    return {"slots": [{"id": s["id"], "orden": s["orden"], "tipo": s["tipo"], "categoria_id": s["categoria_id"]} for s in slots],
+    return {"slots": [{"id": s["id"], "orden": s["orden"], "tipo": s["tipo"], "categoria_id": s["categoria_id"],
+                       "duracion_obj_s": s["duracion_obj_s"]} for s in slots],
             "formula": para_resolver(reg, formula)}
 
 

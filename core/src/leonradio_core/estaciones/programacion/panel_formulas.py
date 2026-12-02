@@ -73,6 +73,9 @@ def marca_origen(res: dict | None, categorias: dict) -> str:
     «Rock (propia)» o `""`."""
     if not res or not res["origen"]:
         return ""
+    n = len(res.get("canciones", ()))
+    if n > 1:                                                # bloque de música (A4d-bloque)
+        return f"{n} canciones ({'fórmula' if res['origen'] == 'formula' else 'propia'})"
     if res["posicion"]:
         return f"Top n.º {res['posicion']} (fórmula)"
     nombre = (categorias.get(res["categoria_id"]) or {}).get("nombre", "(categoría no disponible)")
@@ -80,6 +83,26 @@ def marca_origen(res: dict | None, categorias: dict) -> str:
 
 
 class FormulasMixin:
+    def _extras_slot(self, ui: UI, ctx, d: dict, valores: dict) -> None:
+        """Debajo del formulario de un espacio de música: qué es un bloque y, si el reloj tiene fórmula, cómo se reparte (A4d-bloque)."""
+        if (valores.get("momento") or "").lower() not in ("música", "musica"):
+            return
+        ui.label("Una canción dura unos 4 minutos. Un espacio más largo es un bloque: la fórmula reparte sus canciones.", "muted")
+        reloj = d["por_id"]["reloj"].get(ctx.state.get("parrilla.reloj"))
+        if not reloj or reloj.get("formula_id") is None:
+            return
+        plano = formulas.reloj_plano(ctx.entities, reloj)["formula"]
+        try:
+            seg = P._duracion(valores.get("duracion_obj_s") or "", 3600)
+        except ValueError:
+            return
+        propia = valores.get("categoria_id") or ""
+        if propia and not propia.startswith("("):
+            return                                            # con categoría propia manda ella: la fórmula no reparte este espacio
+        vista = formulas.vista_bloque(plano, d["por_id"]["categoria"], seg) if plano else ""
+        if vista:
+            ui.label(vista, "ok")
+
     # -- el reloj abierto ----------------------------------------------------------------------------------------------------
     def _musica_del_reloj(self, ctx, d: dict, reloj: dict) -> tuple[list[dict] | None, str, list[str]]:
         """(resultado de `resolver_musica` o `None` si el reloj no tiene fórmula aplicable, línea «Fórmula: …», avisos)."""
@@ -93,7 +116,10 @@ class FormulasMixin:
         if not usable:
             return None, "", avisos
         vista = formulas.vista_previa(plano["formula"], d["por_id"]["categoria"])
-        return formulas.resolver_musica(plano), f"Fórmula: «{f['nombre']}» — Una hora de 12 canciones: {vista}", avisos
+        linea = f"Fórmula: «{f['nombre']}» — Una hora de 12 canciones: {vista}"
+        if any(formulas.canciones_de(s["duracion_obj_s"]) > 1 for s in plano["slots"] if s["tipo"] == "musica"):
+            linea += f" — Este reloj: {formulas.texto_canciones(plano)}"
+        return formulas.resolver_musica(plano), linea, avisos
 
     # -- pestaña Fórmulas ----------------------------------------------------------------------------------------------------
     def _pestana_formula(self, ui: UI, ctx, d: dict) -> None:
@@ -159,6 +185,8 @@ class FormulasMixin:
         plano = _plano(d, fila)
         if plano and (plano["tipo"] == "top" or plano["pasos"]):
             ui.label(f"Una hora de 12 canciones: {formulas.vista_previa(plano, d['por_id']['categoria'])}", "ok")
+            bloque = formulas.vista_bloque(plano, d["por_id"]["categoria"], 3000)
+            ui.label(f"Un bloque de música de {bloque}", "ok")
 
     def _pasos(self, ui: UI, ctx, d: dict, f: dict) -> None:
         cats = d["por_id"]["categoria"]
