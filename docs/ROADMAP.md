@@ -72,7 +72,8 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | A11 | A | Programación: panel «Editar Metadatos» (título, artista, álbum, género, año, pista y carátula reales del archivo: guardar como copia o sobrescribir con respaldo y registro) | 3 | pendiente | S8 | Programación | @jonathanleongonzalez87 |
 | B1a | B | Producción: inventario de equipos de estudio (entidad Equipo, migración 17, panel «Inventario» ▸ Equipos) | 2 | hecho | A6a | Producción | @contactocergroup-art |
 | B1b | B | Producción: mantenimiento de equipos (entidad Mantenimiento ligada a Equipo, pestaña «Mantenimientos») | 1 | hecho | B1a | Producción | @contactocergroup-art |
-| B1c | B | Producción: presupuestos = cotizaciones comerciales a clientes, previas al contrato de pauta/patrocinio | 2 | en curso | A6a | Producción | @contactocergroup-art |
+| B1c-1 | B | Producción: cotizaciones a clientes (entidades Cotización + ítems, migración m19, panel «Cotizaciones»; total neto sin IVA, sin PDF) | 2 | en curso | A6a | Producción | @contactocergroup-art |
+| B1c-2 | B | Producción: convertir una cotización aceptada en contrato de A6a (acción explícita) | 1 | pendiente | B1c-1 | Producción | @contactocergroup-art |
 | B1d | B | Producción: registro de facturas ya emitidas, ligado al contrato (sin emitir ni DIAN; lo emite el contable externo) | 2 | pendiente | A6a | Producción | @contactocergroup-art |
 | B2 | B | Reportes de música, pauta y operación (#10, #11) | 3 | pendiente | A3, A6b | Producción | @contactocergroup-art |
 | B3 | B | Dirección: identidad de programas, formatos, línea artística y talento | 3 | pendiente | S10 | Dirección | @contactocergroup-art |
