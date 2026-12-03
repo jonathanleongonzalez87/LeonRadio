@@ -4,6 +4,8 @@ import { analogClock } from "./analog-clock.js";
 import { cartwall } from "./cartwall.js";
 import { eventList } from "./event-list.js";
 import { fmDial } from "./fm-dial.js";
+import { metaEditor } from "./meta-editor.js";
+import { metaLista } from "./meta-lista.js";
 import { monitors } from "./monitors.js";
 import { muestras } from "./muestras.js";
 import { reloj } from "./reloj.js";
@@ -20,6 +22,8 @@ export const COMPONENTS = {
   cartwall,
   "event-list": eventList,
   "tag-card": tagCard,
+  "meta-editor": metaEditor,
+  "meta-lista": metaLista,
   monitors,
   semana,
   reloj,

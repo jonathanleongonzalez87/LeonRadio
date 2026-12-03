@@ -69,6 +69,7 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | A8 | A | Al Aire: escaleta, guiones e invitados («Mi programa») | 3 | pendiente | S10 | Al Aire | @jonathanleongonzalez87 |
 | A9 | A | Núcleo: usuarios, roles y permisos por estación (antes S7; pospuesta por el dueño: por ahora todas las estaciones tienen acceso total para probar) | 3 | pendiente | S5, S6 | Núcleo | @jonathanleongonzalez87 |
 | A10 | A | Programación: taxonomía musical en red (géneros, subgéneros y fusiones como grafo; origen por país, ciudad e idioma; ámbito anglo/latino/otros) | 3 | pendiente | A3, A4a | Programación | @jonathanleongonzalez87 |
+| A11 | A | Programación: panel «Editar Metadatos» (título, artista, álbum, género, año, pista y carátula reales del archivo: guardar como copia o sobrescribir con respaldo y registro) | 3 | pendiente | S8 | Programación | @jonathanleongonzalez87 |
 | B1a | B | Producción: inventario de equipos de estudio (entidad Equipo, migración 17, panel «Inventario» ▸ Equipos) | 2 | hecho | A6a | Producción | @contactocergroup-art |
 | B1b | B | Producción: mantenimiento de equipos (entidad Mantenimiento ligada a Equipo, pestaña «Mantenimientos») | 1 | hecho | B1a | Producción | @contactocergroup-art |
 | B1c | B | Producción: presupuestos = cotizaciones comerciales a clientes, previas al contrato de pauta/patrocinio | 2 | pendiente | A6a | Producción | @contactocergroup-art |
