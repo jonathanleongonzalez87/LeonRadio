@@ -76,8 +76,8 @@ def m19_cotizaciones(conn: sqlite3.Connection) -> None:
         descripcion TEXT, contrato_id INTEGER REFERENCES contrato(id), {std})""")
     conn.execute(f"""CREATE TABLE IF NOT EXISTS cotizacion_item (id INTEGER PRIMARY KEY,
         cotizacion_id INTEGER NOT NULL REFERENCES cotizacion(id),
-        concepto TEXT NOT NULL, cantidad INTEGER NOT NULL,
-        valor_unitario INTEGER CHECK (valor_unitario IS NULL OR valor_unitario >= 0),
+        concepto TEXT NOT NULL, cantidad INTEGER NOT NULL CHECK (cantidad >= 1),
+        valor_unitario INTEGER NOT NULL CHECK (valor_unitario >= 0),
         descuento_pct INTEGER CHECK (descuento_pct IS NULL OR (descuento_pct >= 0 AND descuento_pct <= 100)), {std})""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_cotizacion_cliente ON cotizacion(cliente_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_cotizacion_fecha ON cotizacion(fecha)")

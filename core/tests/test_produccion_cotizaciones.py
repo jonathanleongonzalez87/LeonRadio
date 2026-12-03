@@ -66,6 +66,23 @@ def test_migracion19_crea_cotizacion_e_item(tmp_path):
     conn.close()
 
 
+def test_item_check_cantidad_y_valor_no_null(tmp_path):
+    """Defensa en profundidad: la tabla rechaza cantidad < 1 y valor_unitario NULL aunque el CRUD falle."""
+    base_m18(tmp_path / "m18.db").close()
+    conn = db.connect(tmp_path / "m18.db")
+    conn.execute("INSERT INTO cliente (nombre, nombre_norm, archived, created_at, updated_at, created_by, updated_by) "
+                 "VALUES ('C', 'c', 0, '', '', 'x', 'x')")
+    conn.execute("INSERT INTO cotizacion (codigo, cliente_id, tipo, fecha, iva_pct, archived, created_at, updated_at, "
+                 "created_by, updated_by) VALUES ('C1', 1, 'pauta', '2026-12-10', 19, 0, '', '', 'x', 'x')")
+    base = ("INSERT INTO cotizacion_item (cotizacion_id, concepto, cantidad, valor_unitario, archived, created_at, "
+            "updated_at, created_by, updated_by) VALUES (1, 'X', ?, ?, 0, '', '', 'x', 'x')")
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(base, (0, 1000))            # cantidad < 1
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(base, (1, None))            # valor_unitario NULL
+    conn.close()
+
+
 def test_migracion19_idempotente(tmp_path):
     conn = base_m18(tmp_path / "x.db")
     fotos = []
@@ -143,13 +160,14 @@ def test_cotizacion_editar_combina(host):
 @pytest.mark.parametrize("override, mensaje", [
     ({"codigo": ""}, "falta «código»"),
     ({"codigo": "cot-2026-001"}, "ya existe una cotización con ese código"),
-    ({"cliente_id": None}, "falta «cliente»"),
+    ({"cliente_id": None}, "falta elegir el cliente"),
     ({"cliente_id": 99999}, "elige un cliente activo"),
     ({"tipo": "regalo"}, "el tipo debe ser «pauta» o «patrocinio»"),
     ({"fecha": "ayer"}, "«fecha» debe ser una fecha, por ejemplo 01/12/2026"),
     ({"valido_hasta": "32/13/2026"}, "«válido hasta» debe ser una fecha, por ejemplo 01/12/2026"),
+    ({"fecha": "2026-12-10", "valido_hasta": "2026-12-01"}, "«válido hasta» no puede ser anterior a «fecha»"),
     ({"estado": "cerrada"}, "elige un estado de la lista"),
-    ({"iva_pct": 150}, "el IVA va de 0 a 100"),
+    ({"iva_pct": 150}, "el IVA debe ser un número entero de 0 a 100, sin el signo %. Por ejemplo 19"),
     ({"color": "rojo"}, "«Cotización» no tiene el campo «color»"),
 ])
 def test_cotizacion_validaciones(host, override, mensaje):
@@ -172,10 +190,10 @@ def test_cotizacion_validaciones(host, override, mensaje):
     ({"cantidad": 0}, "la cantidad debe ser un número entero, de 1 en adelante"),
     ({"cantidad": -5}, "la cantidad debe ser un número entero, de 1 en adelante"),
     ({"cantidad": 2.5}, "la cantidad debe ser un número entero, de 1 en adelante"),
-    ({"valor_unitario": -1}, "el valor debe ser un monto en pesos, por ejemplo 1.500.000"),
-    ({"valor_unitario": "50.000,50"}, "el valor va en pesos, sin centavos"),
-    ({"descuento_pct": 101}, "el descuento va de 0 a 100"),
-    ({"descuento_pct": -1}, "el descuento va de 0 a 100"),
+    ({"valor_unitario": -1}, "«valor unitario» debe ser un monto en pesos, por ejemplo 150.000"),
+    ({"valor_unitario": "50.000,50"}, "«valor unitario» va en pesos, sin centavos"),
+    ({"descuento_pct": 101}, "el descuento debe ser un número entero de 0 a 100, sin el signo %. Por ejemplo 10"),
+    ({"descuento_pct": -1}, "el descuento debe ser un número entero de 0 a 100, sin el signo %. Por ejemplo 10"),
     ({"zzz": 1}, "«Ítem de cotización» no tiene el campo «zzz»"),
 ])
 def test_item_validaciones(host, override, mensaje):
@@ -317,7 +335,7 @@ def test_panel_cotizaciones_lista_items_y_total(host):
     assert host.editors["produccion.cotizaciones"][0].icon == "▦"
     tree = host.draw_editor("produccion.cotizaciones")
     table = next(n for n in _walk(tree) if n["t"] == "table")
-    assert table["columns"] == ["Código", "Cliente", "Fecha", "Estado", "Total", "Acciones"]
+    assert table["columns"] == ["Código", "Cliente", "Fecha", "Estado", "Total con IVA", "Acciones"]
     assert len(table["rows"]) == 2
     fila = next(r for r in table["rows"] if r[0] == "COT-2026-001")
     assert fila[1] == "Eni" and fila[3] == "Borrador"
@@ -342,7 +360,7 @@ def test_panel_cotizaciones_lista_items_y_total(host):
                       and t["columns"] == ["Concepto", "Cantidad", "Valor unit.", "Desc. %", "Subtotal", "Acciones"])
     assert len(item_table["rows"]) == 2
     cuna = next(r for r in item_table["rows"] if r[0] == "Cuña 30s")
-    assert cuna[1] == "60" and cuna[2] == "$ 50.000" and cuna[3] == "10 %" and cuna[4] == "$ 2.700.000"
+    assert cuna[1] == "60" and cuna[2] == "$ 50.000" and cuna[3] == "10" and cuna[4] == "$ 2.700.000"
     textos = _textos(tree)
     assert "Subtotal (neto): $ 2.900.000" in textos
     assert "IVA (19 %): $ 551.000" in textos

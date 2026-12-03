@@ -28,6 +28,7 @@ COT_CLAVES = ("codigo", "cliente_id", "tipo", "fecha", "valido_hasta", "estado",
 COT_OBLIG = ("codigo", "cliente_id", "tipo", "fecha")
 COT_ETIQUETA = {"codigo": "código", "cliente_id": "cliente", "tipo": "tipo", "fecha": "fecha",
                 "valido_hasta": "válido hasta", "estado": "estado", "iva_pct": "IVA", "descripcion": "descripción"}
+COT_FALTA = {"cliente_id": "falta elegir el cliente", "tipo": "falta elegir el tipo"}
 COT_SIN_REGISTRO = "No se guardó: abre primero una cotización con «Editar» o con «Nueva cotización»."
 
 ITEM_CLAVES = ("cotizacion_id", "concepto", "cantidad", "valor_unitario", "descuento_pct")
@@ -52,11 +53,11 @@ def _porcentaje(v, malo: str) -> int:
 
 
 def _descuento(v) -> int:
-    return _porcentaje(v, "el descuento va de 0 a 100")
+    return _porcentaje(v, "el descuento debe ser un número entero de 0 a 100, sin el signo %. Por ejemplo 10")
 
 
 def _iva(v) -> int:
-    return _porcentaje(v, "el IVA va de 0 a 100")
+    return _porcentaje(v, "el IVA debe ser un número entero de 0 a 100, sin el signo %. Por ejemplo 19")
 
 
 # -- preparar: valores de la API → columnas validadas ------------------------------------------------------------------
@@ -70,7 +71,7 @@ def preparar(reg, actual: dict | None, valores: dict, parcial: bool = False) -> 
     if not parcial:
         for k in COT_OBLIG:
             if (actual is None and v.get(k) is None) or (k in v and v[k] is None):
-                raise ValueError(f"falta «{COT_ETIQUETA[k]}»")
+                raise ValueError(COT_FALTA.get(k, f"falta «{COT_ETIQUETA[k]}»"))
     out = dict(v)
     if isinstance(v.get("codigo"), str):
         out["codigo"] = v["codigo"].strip().upper()
@@ -93,6 +94,11 @@ def preparar(reg, actual: dict | None, valores: dict, parcial: bool = False) -> 
     for k in ("fecha", "valido_hasta"):
         if v.get(k) is not None:
             out[k] = C._fecha(v[k], COT_ETIQUETA[k]).isoformat()
+    if not parcial and {"fecha", "valido_hasta"} & set(v):      # «válido hasta» nunca antes de «fecha» (como A6a)
+        f = out.get("fecha") if "fecha" in v else (actual or {}).get("fecha")
+        h = out.get("valido_hasta") if "valido_hasta" in v else (actual or {}).get("valido_hasta")
+        if f and h and date.fromisoformat(h) < date.fromisoformat(f):
+            raise ValueError("«válido hasta» no puede ser anterior a «fecha»")
     if "iva_pct" in v:                              # nunca NULL (la columna es NOT NULL): vacío = el 19% por defecto
         out["iva_pct"] = IVA_DEFAULTO if v["iva_pct"] is None else _iva(v["iva_pct"])
     if actual is None and not parcial:
@@ -119,7 +125,11 @@ def preparar_item(reg, actual: dict | None, valores: dict, parcial: bool = False
     if v.get("cantidad") is not None:
         out["cantidad"] = C._cantidad(v["cantidad"])
     if v.get("valor_unitario") is not None:
-        out["valor_unitario"] = C._valor(v["valor_unitario"])
+        try:
+            out["valor_unitario"] = C._valor(v["valor_unitario"])
+        except ValueError as exc:
+            raise ValueError("«valor unitario» va en pesos, sin centavos" if "centavos" in str(exc)
+                             else "«valor unitario» debe ser un monto en pesos, por ejemplo 150.000") from None
     if v.get("descuento_pct") is not None:
         out["descuento_pct"] = _descuento(v["descuento_pct"])
     return out
@@ -429,7 +439,7 @@ def register(host: sdk.Host) -> None:
         except ValueError as exc:
             avisar_item(ctx, aviso=f"No se pudo archivar: {exc}.")
             raise
-        avisar_item(ctx, listo=f"Ítem «{reg.get('cotizacion_item', id)['concepto']}» archivado.")
+        avisar_item(ctx, listo=f"Ítem «{reg.get('cotizacion_item', id)['concepto']}» archivado. Ya no suma al total.")
         ctx.set_state("produccion.coti_sel", None)
 
     def item_restaurar_cmd(ctx, id) -> None:
@@ -580,16 +590,16 @@ class CotizacionesPanel(sdk.Editor):
                 ui.button("Nueva cotización", "produccion.cot_ver")
             ui.button("Activos", "produccion.cot_archivados", {"ver": False}, size="sm", selected=not archivados)
             ui.button("Archivados", "produccion.cot_archivados", {"ver": True}, size="sm", selected=archivados)
+        if falta and not archivados:                    # sin «Nueva cotización»: siempre explicar por qué
+            ui.label(*falta)
         sel = st.get("produccion.cot_sel")
         if sel:
-            self._seleccion(ui, ctx, cotizaciones, cli_por_id, por_cot, sel)
+            self._seleccion(ui, ctx, cotizaciones, cli_por_id, por_cot, sel, hoy)
         filas = [r for r in cotizaciones if bool(r["archived"]) == archivados]
         if not filas:
             if archivados:
                 ui.label("No hay cotizaciones archivadas.", "muted")
-            elif falta:
-                ui.label(*falta)
-            else:
+            elif not falta:
                 ui.label("Aún no hay cotizaciones.")
                 ui.label("Crea la primera con «Nueva cotización».", "muted")
                 n = len(cotizaciones)
@@ -628,11 +638,11 @@ class CotizacionesPanel(sdk.Editor):
             rows.append([r["codigo"], cli["nombre"] if cli else "—", C.fecha_corta(r["fecha"]),
                          "archivada" if r["archived"] else _estado_cot(r, hoy),
                          _total_tabla(por_cot.get(r["id"], []), r["iva_pct"]), self._acciones(r, archivados)])
-        ui.table(["Código", "Cliente", "Fecha", "Estado", "Total", "Acciones"], rows, narrow_hide=[2])
+        ui.table(["Código", "Cliente", "Fecha", "Estado", "Total con IVA", "Acciones"], rows, narrow_hide=[2])
 
     # -- bloque superior: edición, borrador o confirmación de archivar -------------------------------------------------
     def _seleccion(self, ui: UI, ctx: sdk.Context, cotizaciones: list[dict], cli_por_id: dict, por_cot: dict,
-                   sel: dict) -> None:
+                   sel: dict, hoy: date) -> None:
         fila = None
         if sel.get("id") is not None:
             fila = next((r for r in cotizaciones if r["id"] == sel["id"]), None)
@@ -643,17 +653,21 @@ class CotizacionesPanel(sdk.Editor):
             return
         borrador = sel.get("borrador") if fila is None else None
         ui.label("Nueva cotización" if fila is None else f"Cotización {fila['codigo']}", "title")
+        if fila is not None and _estado_cot(fila, hoy) == "Vencida":
+            ui.label(f"Vencida: la oferta caducó el {C.fecha_corta(fila['valido_hasta'])}. Sigue como "
+                     f"«{COT_ESTADOS[fila['estado']]}» hasta que cambies el estado o la fecha de «Válido hasta».", "warn")
         valores = ({k: x if isinstance(x, str) else "" for k, x in borrador.items()} if borrador is not None
                    else self._valores(cli_por_id, fila))
         ui.form("produccion.cot_campo", self._campos(cli_por_id, valores))
-        ui.label("Rellena los campos y pulsa «Guardar»." if borrador is not None
-                 else "Los cambios se guardan al salir de cada campo.", "muted")
+        ui.label("Rellena los campos y pulsa «Guardar». Después podrás agregar los ítems de esta cotización."
+                 if borrador is not None
+                 else "Los cambios se guardan al salir de cada campo. El IVA se puede cambiar por cotización.", "muted")
         with ui.row():
             if borrador is not None:
                 ui.button("Guardar", "produccion.cot_guardar")
                 ui.button("Cancelar", "produccion.cot_cerrar")
             else:
-                ui.button("Cerrar", "produccion.cot_cerrar")
+                ui.button("Cerrar cotización", "produccion.cot_cerrar")
         if fila is not None:
             self._items(ui, ctx, fila, por_cot.get(fila["id"], []))
 
@@ -692,8 +706,8 @@ class CotizacionesPanel(sdk.Editor):
                  "placeholder": "Opcional, DD/MM/AAAA"},
                 {"key": "estado", "label": "Estado", "kind": "select", "value": v.get("estado") or "Borrador",
                  "options": [*COT_ESTADOS.values()]},
-                {"key": "iva_pct", "label": "IVA (%)", "kind": "text", "value": v.get("iva_pct", ""),
-                 "placeholder": "Por defecto 19; 0 = exenta"},
+                {"key": "iva_pct", "label": "IVA (%) — 0 si es exenta", "kind": "text", "value": v.get("iva_pct", ""),
+                 "placeholder": "Por defecto 19"},
                 {"key": "descripcion", "label": "Descripción", "kind": "text", "value": v.get("descripcion", ""),
                  "placeholder": "Opcional. Sin datos personales"}]
 
@@ -702,11 +716,13 @@ class CotizacionesPanel(sdk.Editor):
         st = ctx.state
         ui.separator()
         ui.label(f"Ítems de {cot['codigo']}", "title")
+        coti_sel = st.get("produccion.coti_sel")
+        if not coti_sel or coti_sel.get("id") is not None or coti_sel.get("archivar"):
+            ui.button("Nuevo ítem", "produccion.coti_ver")
         if st.get("produccion.coti_aviso"):
             ui.label(st["produccion.coti_aviso"], "warn")
         if st.get("produccion.coti_listo"):
             ui.label(st["produccion.coti_listo"], "ok")
-        coti_sel = st.get("produccion.coti_sel")
         if coti_sel:
             self._seleccion_item(ui, items, coti_sel)
         activos = [i for i in items if not i["archived"]]
@@ -718,12 +734,10 @@ class CotizacionesPanel(sdk.Editor):
                 ui.label("El total es demasiado grande para mostrarlo. Revisa las cantidades y los valores.", "warn")
             else:
                 ui.label(f"Subtotal (neto): {_pesos(neto)}", "normal")
-                ui.label(f"IVA ({cot['iva_pct']} %): {_pesos(iva)}", "normal")
+                ui.label(f"IVA ({cot['iva_pct']} %{', exenta' if not cot['iva_pct'] else ''}): {_pesos(iva)}", "normal")
                 ui.label(f"Total: {_pesos(total)}", "big")
         else:
-            ui.label("Aún no hay ítems en esta cotización.", "muted")
-        if not coti_sel or coti_sel.get("id") is not None or coti_sel.get("archivar"):
-            ui.button("Nuevo ítem", "produccion.coti_ver")
+            ui.label("Aún no hay ítems en esta cotización. Agrega el primero con «Nuevo ítem».", "muted")
 
     @staticmethod
     def _acciones_item(it: dict):
@@ -732,7 +746,7 @@ class CotizacionesPanel(sdk.Editor):
 
     def _tabla_items(self, ui: UI, items: list[dict]) -> None:
         rows = [[it["concepto"], str(it["cantidad"]), _pesos(it["valor_unitario"]),
-                 "—" if not it["descuento_pct"] else f"{it['descuento_pct']} %",
+                 "—" if not it["descuento_pct"] else str(it["descuento_pct"]),
                  _pesos(subtotal_item(it)), self._acciones_item(it)] for it in items]
         ui.table(["Concepto", "Cantidad", "Valor unit.", "Desc. %", "Subtotal", "Acciones"], rows, narrow_hide=[3])
 
@@ -757,11 +771,12 @@ class CotizacionesPanel(sdk.Editor):
                 ui.button("Guardar", "produccion.coti_guardar")
                 ui.button("Cancelar", "produccion.coti_cerrar")
             else:
-                ui.button("Cerrar", "produccion.coti_cerrar")
+                ui.button("Listo", "produccion.coti_cerrar")
 
     def _confirmar_item(self, ui: UI, fila: dict) -> None:
         ui.label(f"¿Archivar el ítem «{fila['concepto']}»?", "title")
-        ui.label("Dejará de sumar al total. No se borra nada.")
+        ui.label("Dejará de sumar al total y de verse aquí. Queda guardado en la base, pero esta pantalla todavía no "
+                 "permite recuperarlo.")
         with ui.row():
             ui.button("Archivar", "cotizacion_item.archivar", {"id": fila["id"]})
             ui.button("Cancelar", "produccion.coti_cerrar")
