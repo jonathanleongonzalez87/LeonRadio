@@ -61,3 +61,24 @@ def m18_mantenimiento(conn: sqlite3.Connection) -> None:
         responsable_id INTEGER REFERENCES persona(id),
         proveedor TEXT, notas TEXT, {std})""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_mantenimiento_equipo ON mantenimiento(equipo_id, fecha)")
+
+
+def m19_cotizaciones(conn: sqlite3.Connection) -> None:
+    """Cotizaciones comerciales a clientes y sus ítems (B1c-1). Dos tablas, como m4. Solo agrega: nada existente se toca."""
+    std = """archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT NOT NULL"""
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS cotizacion (id INTEGER PRIMARY KEY,
+        codigo TEXT NOT NULL UNIQUE, cliente_id INTEGER NOT NULL REFERENCES cliente(id),
+        tipo TEXT NOT NULL CHECK (tipo IN ('pauta','patrocinio')),
+        fecha TEXT NOT NULL, valido_hasta TEXT,
+        estado TEXT CHECK (estado IS NULL OR estado IN ('borrador','enviada','aceptada','rechazada')),
+        iva_pct INTEGER NOT NULL DEFAULT 19 CHECK (iva_pct >= 0 AND iva_pct <= 100),
+        descripcion TEXT, contrato_id INTEGER REFERENCES contrato(id), {std})""")
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS cotizacion_item (id INTEGER PRIMARY KEY,
+        cotizacion_id INTEGER NOT NULL REFERENCES cotizacion(id),
+        concepto TEXT NOT NULL, cantidad INTEGER NOT NULL CHECK (cantidad >= 1),
+        valor_unitario INTEGER NOT NULL CHECK (valor_unitario >= 0),
+        descuento_pct INTEGER CHECK (descuento_pct IS NULL OR (descuento_pct >= 0 AND descuento_pct <= 100)), {std})""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_cotizacion_cliente ON cotizacion(cliente_id)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_cotizacion_fecha ON cotizacion(fecha)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_cotizacion_item_cot ON cotizacion_item(cotizacion_id, id)")
