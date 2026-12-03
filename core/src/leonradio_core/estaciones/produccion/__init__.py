@@ -17,3 +17,4 @@ def register(host: sdk.Host) -> None:
     # Nuevos paneles de esta estación: sdk.register_editor(MiPanel); comandos: host.register_command(...)
     inventario.register(host)                      # B1a: inventario de equipos (al final, para no chocar con A6b)
     sdk.register_editor(inventario.InventarioPanel)
+    inventario.register_mnt(host)                  # B1b: mantenimiento de equipos (pestaña del mismo panel)

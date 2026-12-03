@@ -35,4 +35,18 @@ EQUIPO = Entity(
             Field("fecha_adquisicion", "date"), Field("valor_cop", "int"),
             Field("notas", max_len=2000)))
 
-ALL = (CLIENTE, CONTRATO, COMPROMISO, EQUIPO)
+MANTENIMIENTO = Entity(
+    "mantenimiento", "mantenimiento", owner="produccion", label="Mantenimiento",
+    about="Mantenimiento de un equipo de estudio: preventivo o correctivo, programado o hecho", title="fecha",
+    fields=(Field("equipo_id", "int", required=True, ref="equipo"),
+            Field("fecha", "date", required=True),
+            Field("tipo", choices=("preventivo", "correctivo")),
+            Field("estado", choices=("programado", "hecho")),
+            Field("descripcion", max_len=2000),
+            Field("costo_cop", "int"),
+            Field("proxima_revision", "date"),
+            Field("responsable_id", "int", ref="persona"),   # técnico interno por id (Dirección); nunca su nombre como texto
+            Field("proveedor"),                               # empresa externa; sin datos personales
+            Field("notas", max_len=2000)))
+
+ALL = (CLIENTE, CONTRATO, COMPROMISO, EQUIPO, MANTENIMIENTO)

@@ -69,7 +69,7 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | A9 | A | Núcleo: usuarios, roles y permisos por estación (antes S7; pospuesta por el dueño: por ahora todas las estaciones tienen acceso total para probar) | 3 | pendiente | S5, S6 | Núcleo | @jonathanleongonzalez87 |
 | A10 | A | Programación: taxonomía musical en red (géneros, subgéneros y fusiones como grafo; origen por país, ciudad e idioma; ámbito anglo/latino/otros) | 3 | pendiente | A3, A4a | Programación | @jonathanleongonzalez87 |
 | B1a | B | Producción: inventario de equipos de estudio (entidad Equipo, migración 17, panel «Inventario» ▸ Equipos) | 2 | hecho | A6a | Producción | @contactocergroup-art |
-| B1b | B | Producción: mantenimiento de equipos (entidad Mantenimiento ligada a Equipo, pestaña «Mantenimientos») | 1 | pendiente | B1a | Producción | @contactocergroup-art |
+| B1b | B | Producción: mantenimiento de equipos (entidad Mantenimiento ligada a Equipo, pestaña «Mantenimientos») | 1 | hecho | B1a | Producción | @contactocergroup-art |
 | B1c | B | Producción: presupuestos = cotizaciones comerciales a clientes, previas al contrato de pauta/patrocinio | 2 | pendiente | A6a | Producción | @contactocergroup-art |
 | B1d | B | Producción: registro de facturas ya emitidas, ligado al contrato (sin emitir ni DIAN; lo emite el contable externo) | 2 | pendiente | A6a | Producción | @contactocergroup-art |
 | B2 | B | Reportes de música, pauta y operación (#10, #11) | 3 | pendiente | A3, A6b | Producción | @contactocergroup-art |
