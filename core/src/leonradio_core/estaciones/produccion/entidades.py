@@ -49,4 +49,26 @@ MANTENIMIENTO = Entity(
             Field("proveedor"),                               # empresa externa; sin datos personales
             Field("notas", max_len=2000)))
 
-ALL = (CLIENTE, CONTRATO, COMPROMISO, EQUIPO, MANTENIMIENTO)
+COTIZACION = Entity(
+    "cotizacion", "cotizacion", owner="produccion", label="Cotización",
+    about="Propuesta comercial a un cliente, previa al contrato de pauta o patrocinio", title="codigo",
+    fields=(Field("codigo", required=True, unique=True, max_len=40),
+            Field("cliente_id", "int", required=True, ref="cliente"),
+            Field("tipo", required=True, choices=("pauta", "patrocinio")),
+            Field("fecha", "date", required=True),
+            Field("valido_hasta", "date"),                 # vigencia de la oferta; opcional; deriva «vencida»
+            Field("estado", choices=("borrador", "enviada", "aceptada", "rechazada")),  # default «borrador» en el CRUD
+            Field("iva_pct", "int"),                        # IVA de la cotización, 0-100; default 19; 0 = exenta
+            Field("descripcion", max_len=2000),
+            Field("contrato_id", "int", ref="contrato")))  # lo usa B1c-2 al convertir; nullable hasta entonces
+
+COTIZACION_ITEM = Entity(
+    "cotizacion_item", "cotizacion_item", owner="produccion", label="Ítem de cotización",
+    about="Una línea de una cotización: concepto, cantidad, valor unitario y descuento", title="concepto",
+    fields=(Field("cotizacion_id", "int", required=True, ref="cotizacion"),
+            Field("concepto", required=True),
+            Field("cantidad", "int", required=True),       # >= 1 (reusa comercial._cantidad)
+            Field("valor_unitario", "int", required=True), # COP >= 0 (reusa comercial._valor)
+            Field("descuento_pct", "int")))                # 0-100; NULL = sin descuento
+
+ALL = (CLIENTE, CONTRATO, COMPROMISO, EQUIPO, MANTENIMIENTO, COTIZACION, COTIZACION_ITEM)
