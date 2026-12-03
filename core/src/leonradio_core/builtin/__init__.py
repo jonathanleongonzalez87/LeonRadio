@@ -351,8 +351,48 @@ _STREAM_STATE = {"stopped": ("FUERA DEL AIRE", "muted"), "connecting": ("CONECTA
                  "live": ("● EN EL AIRE", "ok"), "reconnecting": ("RECONECTANDO…", "warn"), "error": ("ERROR", "warn")}
 
 
+_INPUT_STATE = {"opening": ("Abriendo la entrada…", "muted"), "ok": ("Entrada con señal", "ok"),
+                "silent": ("Sin señal en la entrada", "warn"), "absent": ("Entrada no encontrada · reintentando", "warn"),
+                "busy": ("Entrada ocupada por otro programa · cierra ese programa", "warn"),
+                "error": ("No se pudo abrir la entrada · reintentando", "warn")}
+_INPUT_BAD = ("absent", "busy", "silent", "error")
+
+
+def _input_reason(inp: dict) -> str:
+    """Qué pasa y qué hacer cuando se está al aire y la entrada falla (se emite silencio)."""
+    name = inp.get("device") or "la entrada"
+    return {"absent": f"Entrada «{name}» no encontrada. Se emite silencio y se reintenta solo. Revisa el cable o el USB.",
+            "busy": f"Entrada «{name}» ocupada por otro programa. Se emite silencio. Cierra ese programa.",
+            "silent": f"Sin señal en «{name}». Revisa el volumen de la consola y el canal elegido.",
+            }.get(inp["state"], f"{inp.get('message') or 'La entrada falla'}. Se emite silencio y se reintenta solo.")
+
+
+def _api_rank(api: str) -> int:
+    return 0 if "WASAPI" in api else 2 if api in ("MME", "Windows DirectSound") else 1
+
+
+def _input_status(ui: UI, st: dict, inp: dict, live: bool, show_state: bool = True) -> None:
+    """Botón «Probar nivel», estado y medidor de la entrada (sin campos: se puede redibujar seguido)."""
+    if not live:
+        monitoring = bool(st.get("monitor"))
+        ui.button("■ Parar medidor" if monitoring else "◉ Probar nivel", "stream.input_monitor",
+                  {"on": not monitoring}, selected=monitoring)
+    if inp["state"] == "closed":
+        ui.label("La entrada está cerrada. Pulsa «◉ Probar nivel» para ver la señal antes de salir al aire.", "muted")
+        return
+    if show_state:
+        label, tone = _INPUT_STATE.get(inp["state"], ("", "muted"))
+        if inp["state"] == "error" and inp.get("message"):
+            label = f"{inp['message']} · reintentando"
+        if label:
+            ui.label(f"{inp['device']}: {label}" if inp["device"] else label, tone)
+    if inp["state"] in ("ok", "silent"):
+        db = inp["peak_db"]
+        ui.progress(max(0.0, min(1.0, (db + 60.0) / 60.0)), f"{db:.0f} dBFS" if db > -89.5 else "—")
+
+
 class StreamingEditor(sdk.Editor):
-    """Transmisión a un servidor Icecast (como BUTT): envía la mezcla principal en MP3 y puede grabarla."""
+    """Transmisión a un servidor Icecast (como BUTT): envía la mezcla principal (o una entrada de audio) en MP3 y puede grabarla."""
 
     id, label, icon = "streaming", "Streaming", "📡"
 
@@ -360,13 +400,20 @@ class StreamingEditor(sdk.Editor):
         st = ctx.state.get("stream.status") or {"state": "stopped", "message": "", "seconds": 0, "kb": 0,
                                                 "recording": False, "record_path": "", "song": ""}
         cfg = ctx.state.get("stream.config") or {}
+        from_input = cfg.get("source") == "entrada"
+        inp = st.get("input") or {"state": "closed", "message": "", "peak_db": -90.0, "device": ""}
         with ui.tabs("stream") as t:
             with t.tab("Transmisión"):
                 text, tone = _STREAM_STATE.get(st["state"], ("—", "muted"))
-                ui.label(text, tone if tone != "ok" else "ok")
+                live = st["state"] in ("live", "connecting", "reconnecting")
+                no_signal = st["state"] == "live" and from_input and inp["state"] in _INPUT_BAD
+                if no_signal:
+                    ui.label("● EN EL AIRE · SIN SEÑAL", "warn")
+                    ui.label(_input_reason(inp), "warn")
+                else:
+                    ui.label(text, tone if tone != "ok" else "ok")
                 if st["message"]:
                     ui.label(st["message"], "warn" if st["state"] in ("error", "reconnecting") else "muted")
-                live = st["state"] in ("live", "connecting", "reconnecting")
                 with ui.row():
                     if live:
                         ui.button("■ Desconectar", "stream.disconnect", selected=True)
@@ -374,13 +421,53 @@ class StreamingEditor(sdk.Editor):
                         ui.button("● Conectar", "stream.connect")
                     ui.button("⏹ Detener grabación" if st["recording"] else "⏺ Grabar a archivo", "stream.record",
                               selected=st["recording"])
+                if from_input:
+                    _input_status(ui, st, inp, live, show_state=not no_signal)
                 ui.kv("Tiempo al aire", _hms(st["seconds"]))
                 ui.kv("Enviado", f"{st['kb'] / 1024:.2f} MB")
                 ui.kv("Formato", f"MP3 · {cfg.get('bitrate', 128)} kbps · 44,1 kHz · estéreo")
                 ui.kv("Sonando", st["song"] or "—")
                 if st["recording"]:
                     ui.label(f"Grabando en: {st['record_path']}", "muted")
-                ui.label("Transmite lo mismo que sale por la salida principal (con pisadores y todo).", "muted")
+                ui.label("Transmite la entrada de audio elegida (pestaña Fuente)." if from_input
+                         else "Transmite lo mismo que sale por la salida principal (con pisadores y todo).", "muted")
+            with t.tab("Fuente"):
+                live = st["state"] in ("live", "connecting", "reconnecting")
+                inputs = ctx.state.get("stream.inputs") or []
+                dev = cfg.get("input_device", "")
+                if from_input:
+                    _input_status(ui, st, inp, live)
+                if live:
+                    ui.label("Estás al aire: el cambio de fuente se oye de inmediato.", "warn")
+                if not inputs:
+                    ui.label("No se encontró ninguna entrada de audio. Conecta la interfaz o consola y pulsa «↻ Actualizar entradas».", "warn")
+                ordered = sorted(inputs, key=lambda d: (_api_rank(d.get("hostapi", "")), d["name"].lower()))
+                devices = [{"value": "", "label": "— Elige una entrada —"}] + [
+                    {"value": d["id"], "label": f"{d['name']} ({d['hostapi'].replace('Windows ', '')})"} for d in ordered]
+                if dev and not any(o["value"] == dev for o in devices):          # guardada pero ausente: se sigue viendo
+                    devices.append({"value": dev, "label": f"{dev.split('|')[0]} (no encontrada)"})
+                chans = next((d["channels"] for d in inputs if d["id"] == dev), 2)
+                nch = max(2, min(int(chans), 32), cfg.get("input_left", 1), cfg.get("input_right", 2))
+                ui.label("Qué se emite. La entrada se abre solo al conectar, grabar o probar el nivel.", "muted")
+                ui.label("Si da error, prueba la misma entrada con otro tipo (WASAPI suele ser la mejor).", "muted")
+                ui.label("Con una consola de varias entradas, elige las dos que salen por la mezcla principal (p. ej. 3 y 4)."
+                         + (" En mono se usan ambas y se mezclan en una." if cfg.get("input_mode") == "mono" else ""), "muted")
+                ui.form("stream.set", [
+                    {"key": "source", "label": "Fuente", "kind": "select", "value": cfg.get("source", "mezcla"),
+                     "options": [{"value": "mezcla", "label": "Lo que suena al aire (mezcla)"},
+                                 {"value": "entrada", "label": "Entrada de audio"}]},
+                    {"key": "input_device", "label": "Dispositivo", "kind": "select", "value": dev, "options": devices},
+                    {"key": "input_mode", "label": "Modo", "kind": "select", "value": cfg.get("input_mode", "estereo"),
+                     "options": [{"value": "estereo", "label": "Estéreo (dos canales)"},
+                                 {"value": "mono", "label": "Mono (mezcla ambos canales)"}]},
+                    {"key": "input_left", "label": "Entrada para el lado izquierdo", "kind": "select",
+                     "value": str(cfg.get("input_left", 1)), "options": [str(n) for n in range(1, nch + 1)]},
+                    {"key": "input_right", "label": "Entrada para el lado derecho", "kind": "select",
+                     "value": str(cfg.get("input_right", 2)), "options": [str(n) for n in range(1, nch + 1)]},
+                    {"key": "input_gain_db", "label": "Ganancia (dB, -24 a +24)", "kind": "number",
+                     "value": cfg.get("input_gain_db", 0)},
+                ])
+                ui.button("↻ Actualizar entradas", "stream.refresh_inputs", size="sm")
             with t.tab("Servidor"):
                 ui.label("Icecast 2 (servidor de streaming). Los cambios se guardan al salir de cada campo.", "muted")
                 ui.form("stream.set", [
@@ -484,7 +571,7 @@ RISK = {
                 "playout.clear", "playout.seek", "aux.seek", "aux.play", "aux.pause", "aux.stop", "aux.next",
                 "aux.stop_after", "aux.clear", "cart.fire", "stream.connect", "stream.disconnect", "stream.record",
                 "list.add", "list.remove", "list.move", "list.move_to"),
-    "config": ("stream.set", "audio.set_route", "audio.set_input", "audio.set_ducking", "audio.test"),
+    "config": ("stream.set", "stream.input_monitor", "stream.refresh_inputs", "audio.set_route", "audio.set_input", "audio.set_ducking", "audio.test"),
     "archivos": ("explorer.cd", "list.add_path", "explorer.add_folder", "list.load_m3u"),
     "normal": ("list.select", "explorer.group", "explorer.target", "explorer.mode", "varios.add", "varios.remove"),
 }
@@ -529,6 +616,8 @@ def register(host: sdk.Host, output=None, autoplay: bool | None = None) -> Playo
 
     playout.stream.record_check = lambda folder: sdk.Context(host, "builtin", frozenset()).safe_path(folder, create_ok=True)
     host.register_command("stream.set", _stream_set)
+    host.register_command("stream.input_monitor", lambda ctx, on=True: playout.stream_monitor(on))
+    host.register_command("stream.refresh_inputs", lambda ctx: {"inputs": playout.refresh_inputs()})
     for verb in ("connect", "disconnect", "record"):
         host.register_command(f"stream.{verb}", lambda ctx, _v=verb: playout.stream_do(_v))
     host.register_command("playout.next", lambda ctx: playout.transport("emision", "next"))

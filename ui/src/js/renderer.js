@@ -48,7 +48,7 @@ const NODES = {
       let inp;
       if (f.kind === "select") {
         inp = document.createElement("select");
-        (f.options || []).forEach((o) => inp.append(new Option(o, o)));
+        (f.options || []).forEach((o) => inp.append(typeof o === "object" ? new Option(o.label, o.value) : new Option(o, o)));
         inp.value = String(f.value ?? "");
       } else {
         inp = document.createElement("input");
@@ -58,14 +58,24 @@ const NODES = {
         if (f.kind !== "check") inp.spellcheck = false;
         if (f.kind === "password") inp.autocomplete = "new-password";
       }
+      let err = null;
       inp.id = id;
       inp.className = f.kind === "check" ? "u-fchk" : "u-fin";
       inp.addEventListener("change", async () => {
         const v = f.kind === "check" ? inp.checked : f.kind === "number" ? Number(inp.value) : inp.value;
         inp.classList.remove("bad", "saved");
+        if (err) err.remove();
+        err = null;
         try { await runCommand(n.command, { [f.key]: v }); inp.classList.add("saved"); setTimeout(() => inp.classList.remove("saved"), 900); }
-        catch (e) { inp.classList.add("bad"); inp.title = e.message; }
+        catch (e) {
+          inp.classList.add("bad"); inp.title = e.message;
+          err = el("small", "u-ferr", e.message);              // el motivo, visible bajo el campo
+          err.setAttribute("role", "alert");
+          err.style.gridColumn = "1 / -1";
+          inp.after(err);
+        }
         if (f.kind === "password") inp.value = "";
+        if (f.kind === "select" || f.kind === "check") inp.blur();   // sin foco, el panel vuelve a redibujarse (medidor)
         ctx.refresh?.();
       });
       grid.append(lab, inp);
