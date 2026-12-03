@@ -169,7 +169,11 @@ def create_app(
         got = meta.read_cover(path) if path and not path.startswith("demo://") else None
         if got is None:
             raise HTTPException(404, "sin carátula")
-        return Response(got[0], media_type=got[1], headers={"Cache-Control": "max-age=3600"})
+        data = got[0]
+        mime = "image/jpeg" if data[:3] == bytes([0xFF, 0xD8, 0xFF]) else "image/png" if data[:4] == bytes([0x89, 0x50, 0x4E, 0x47]) else None
+        if mime is None:                                   # nunca se sirve como imagen lo que no lo es (ni el tipo declarado en el archivo)
+            raise HTTPException(404, "sin carátula")
+        return Response(data, media_type=mime, headers={"Cache-Control": "max-age=3600", "X-Content-Type-Options": "nosniff"})
 
     @app.get("/api/editors", dependencies=[Depends(auth.current_principal)])
     def editors() -> list[dict]:

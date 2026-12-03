@@ -33,7 +33,7 @@ Algunos paneles sirven a varias estaciones. Se mantienen una sola vez y cada est
 | Panel | Lo usan |
 |---|---|
 | Historial de emisión | Al Aire, Programación (qué sonó), Producción (informes y pauta) |
-| Metadatos | Al Aire, Programación (ISRC, compositor, editorial) |
+| Metadatos | Al Aire (ver, solo lectura), Programación («Editar Metadatos», A11: título, artista, álbum, género, año, pista y carátula del archivo; ISRC, compositor, editorial: A3) |
 | Explorador / Biblioteca | Al Aire, Programación |
 | Reloj, VU, Monitores | Al Aire, y cualquier estación que quiera tenerlos a la vista |
 | Navegador | Todas |

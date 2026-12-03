@@ -79,7 +79,7 @@ def test_sala(host):                               # fixture: Host(":memory:") c
 La misma prueba de ejemplo vive en `core/tests/test_entities.py` con una entidad ficticia propia, de modo que el contrato está comprobado por el propio marco.
 
 ## Límites conocidos (S8)
-- **Única excepción a «solo por el `writer`»:** `catalogo.sync` escribe `assets.artista_id/album_id` directamente con `host.db`; `assets` no es entidad gestionada y su dueña, Programación, es quien lo hace (la creación de artistas y álbumes sí pasa por el `writer`).
+- **Única excepción a «solo por el `writer`»:** `catalogo.sync` escribe `assets.artista_id/album_id` directamente con `host.db`; `assets` no es entidad gestionada y su dueña, Programación, es quien lo hace (la creación de artistas y álbumes sí pasa por el `writer`). Igual `meta.guardar` (A11, «Editar Metadatos»): tras sobrescribir o copiar un archivo actualiza su fila con `library.refresh_asset` / `library.add_file` y deja el re-vínculo a `catalogo.sync`.
 - **Addons no aislados:** `entities.read` no impide que un addon malicioso llegue a `host` y tome un `writer`; se resuelve con la tarea C1 (aislamiento de addons), igual que la nota de S6.
 - **`risk="datos"` es hoy solo una etiqueta:** S7 debe hacerlo cumplir con permisos por usuario y rol.
 - **Migración m3:** su relleno carga todas las piezas en memoria (~10 s y ~170 MB con 200.000 piezas) y debe seguir corriendo al abrir la base, antes de `playout.start()`.
