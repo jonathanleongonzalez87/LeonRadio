@@ -40,15 +40,18 @@ def brief(item: dict) -> dict:
 
 
 class Playout:
-    def __init__(self, host: sdk.Host, output: Any, *, autoplay: bool = False, crossfade_ms: int = 3000) -> None:
+    def __init__(self, host: sdk.Host, output: Any, *, autoplay: bool = False, crossfade_ms: int = 3000,
+                 input_opener: Any = None, input_lister: Any = None) -> None:
         self.host, self.output, self.autoplay = host, output, autoplay
+        self.input_opener, self.input_lister = input_opener, input_lister      # None: los reales (o los simulados)
         self.engine = Engine(crossfade_ms=crossfade_ms, threaded=not output.driven)
         for name in DECKS:
             self.engine.deck(name)
         self._last: dict[str, Any] = {}
         self._frac = 0.0
         self._prefetch_at = 0.0
-        self.stream = StreamService(lambda: settings.load().get("stream", {}), self._save_stream)
+        self.stream = StreamService(lambda: settings.load().get("stream", {}), self._save_stream,
+                                    input_opener=self._open_input, input_lister=self._inputs)
         self.engine.taps.append(self.stream.feed)
         self._stream_at = 0.0
         self._selected: tuple[str, str] | None = None
@@ -70,6 +73,7 @@ class Playout:
         self._audio_info()
         self._set("stream.config", self.stream.public_config())
         self._set("stream.status", self.stream.status())
+        self.refresh_inputs()
         self._set("audio.inputs", settings.load().get("audio", {}).get("inputs", {}))
         self._set("audio.ducking", self.ducking_info())
         with self.engine.lock:
@@ -88,10 +92,78 @@ class Playout:
         allc["stream"] = cfg
         settings.save(allc)
 
+    # -- entradas de audio para la fuente del streaming (S4b)
+    def _inputs(self) -> list[dict]:
+        """Entradas disponibles; sin PortAudio, lista vacía (como /api/audio)."""
+        from . import capture, output
+
+        try:
+            if self.input_lister is not None:
+                return list(self.input_lister())
+            return capture.simulated_inputs() if self.output.simulated else output.list_inputs()
+        except Exception:  # noqa: BLE001
+            return []
+
+    def _open_input(self, device: str, channels: int, samplerate: float, callback: Any) -> Any:
+        from . import capture
+
+        if self.input_opener is not None:
+            return self.input_opener(device, channels, samplerate, callback)
+        if self.output.simulated:
+            return capture.simulated_opener(device, channels, samplerate, callback)
+        return capture.open_sounddevice(device, channels, samplerate, callback)
+
+    def refresh_inputs(self) -> list[dict]:
+        inputs = [{"id": d["id"], "name": d["name"], "hostapi": d.get("hostapi", ""), "channels": d.get("channels", 2)}
+                  for d in self._inputs()]
+        self._set("stream.inputs", inputs)
+        return inputs
+
+    def _check_input_fields(self, fields: dict) -> None:
+        """El dispositivo debe estar en la lista (nunca una ruta ni un índice libre) y los canales caber en él."""
+        cur = self.stream.config()
+        device = fields.get("input_device", cur["input_device"])
+        listed = self._inputs()
+        if "input_device" in fields and fields["input_device"] not in ("", None):
+            if not isinstance(fields["input_device"], str) or not any(d["id"] == fields["input_device"] for d in listed):
+                raise ValueError("Esa entrada de audio no está disponible: actualiza la lista de entradas")
+        entry = next((d for d in listed if d["id"] == device), None) if device else None
+        if entry is None:
+            return
+        chans = int(entry.get("channels", 2) or 2)
+        for k in ("input_left", "input_right"):
+            if k in fields:                           # el select manda texto: se convierte antes de comparar
+                try:
+                    n = int(float(fields[k]))
+                except (TypeError, ValueError):
+                    continue                          # lo rechaza la validación de la config, con su mensaje
+                if n > chans:
+                    raise ValueError(f"La entrada «{entry['name']}» solo tiene {chans} canales")
+        if "input_device" in fields and device != cur["input_device"]:
+            # dispositivo nuevo: si los canales guardados no caben, vuelven a 1 y 2 (y se avisa)
+            left = int(fields.get("input_left", cur["input_left"]))
+            right = int(fields.get("input_right", cur["input_right"]))
+            if max(left, right) > chans:
+                fields["input_left"], fields["input_right"] = 1, min(2, chans)
+                self._set("playout.message", f"«{entry['name']}» tiene {chans} canal(es): los canales de entrada volvieron a 1 y {min(2, chans)}.")
+
     def stream_set(self, **fields: Any) -> dict:
+        if fields.get("input_device") is None and "input_device" in fields:
+            fields["input_device"] = ""
+        self._check_input_fields(fields)
         self.stream.set_config(**fields)
         self._set("stream.config", self.stream.public_config())
+        self._publish_stream(force=True)
         return {"ok": True}
+
+    def stream_monitor(self, on: bool) -> dict:
+        """«Probar nivel»: abre la entrada solo para medir (sin transmitir); se apaga sola."""
+        if on:
+            self.refresh_inputs()
+        self.stream.input_monitor(bool(on))
+        time.sleep(0.05)
+        self._publish_stream(force=True)
+        return self.stream.status()
 
     def stream_do(self, verb: str) -> dict:
         if verb == "connect":
@@ -108,9 +180,11 @@ class Playout:
 
     def _publish_stream(self, force: bool = False) -> None:
         now = time.time()
+        self.stream.housekeeping()
         if not force and now < self._stream_at:
             return
-        self._stream_at = now + 1.0                      # una vez por segundo: el estado cambia sin parar
+        # una vez por segundo (el estado cambia sin parar); 4 veces si hay una entrada abierta, para que el medidor se mueva
+        self._stream_at = now + (0.25 if self.stream.capture.active else 1.0)
         self._set("stream.status", self.stream.status())
 
     def _audio_info(self) -> None:

@@ -106,7 +106,8 @@ def list_inputs() -> list[dict]:
 
     apis = sd.query_hostapis()
     return [{"index": i, "id": f"{d['name']}|{apis[d['hostapi']]['name']}", "name": d["name"],
-             "hostapi": apis[d["hostapi"]]["name"], "channels": d["max_input_channels"]}
+             "hostapi": apis[d["hostapi"]]["name"], "channels": d["max_input_channels"],
+             "default_samplerate": d["default_samplerate"]}
             for i, d in enumerate(sd.query_devices())
             if d["max_input_channels"] > 0 and "WDM-KS" not in apis[d["hostapi"]]["name"]]
 

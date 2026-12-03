@@ -20,13 +20,21 @@ from urllib.parse import quote
 
 import numpy as np
 
+from .capture import InputCapture
 from .sources import SAMPLE_RATE as SR
 
 DEFAULTS: dict[str, Any] = {
     "host": "", "port": 8000, "mount": "/stream", "user": "source", "password": "",
     "name": "", "description": "", "genre": "", "url": "", "bitrate": 128, "public": False,
     "tls": False, "reconnect": True, "record_dir": "",
+    "source": "mezcla", "input_device": "", "input_mode": "estereo", "input_left": 1, "input_right": 2,
+    "input_gain_db": 0.0,
 }
+SOURCES = ("mezcla", "entrada")
+INPUT_MODES = ("estereo", "mono")
+MAX_INPUT_CHANNEL = 64
+GAIN_RANGE = (-24.0, 24.0)
+MONITOR_SECONDS = 120.0
 BITRATES = (64, 96, 128, 160, 192, 256, 320)
 USER_AGENT = "LeonRadio/0.1"
 
@@ -35,8 +43,51 @@ class StreamError(Exception):
     pass
 
 
-def _clean(cfg: dict[str, Any]) -> dict[str, Any]:
+def _num(value: Any, default: float, what: str, strict: bool) -> float:
+    try:
+        if isinstance(value, bool):
+            raise ValueError
+        return float(value)
+    except (TypeError, ValueError):
+        if strict:
+            raise ValueError(f"{what} no es un número") from None
+        return default
+
+
+def _clean_input(c: dict[str, Any], strict: bool) -> None:
+    """Campos de la fuente elegible. En `strict` (al guardar) un valor malo es un error; al leer, vuelve al valor por defecto."""
+    if c["source"] not in SOURCES:
+        if strict:
+            raise ValueError("La fuente debe ser «mezcla» o «entrada»")
+        c["source"] = DEFAULTS["source"]
+    if c["input_mode"] not in INPUT_MODES:
+        if strict:
+            raise ValueError("El modo debe ser «estereo» o «mono»")
+        c["input_mode"] = DEFAULTS["input_mode"]
+    if not isinstance(c["input_device"], str):
+        if strict:
+            raise ValueError("Dispositivo de entrada no válido")
+        c["input_device"] = ""
+    for key, label in (("input_left", "El canal izquierdo"), ("input_right", "El canal derecho")):
+        n = _num(c[key], DEFAULTS[key], label, strict)
+        if not n.is_integer() or not 1 <= n <= MAX_INPUT_CHANNEL:
+            if strict:
+                raise ValueError(f"{label} debe ser un número entre 1 y {MAX_INPUT_CHANNEL}")
+            n = DEFAULTS[key]
+        c[key] = int(n)
+    if strict and (c["input_gain_db"] is None or str(c["input_gain_db"]).strip() == ""):
+        raise ValueError("Escribe la ganancia en dB (un número entre -24 y +24)")
+    g = _num(c["input_gain_db"], 0.0, "La ganancia", strict)
+    if not GAIN_RANGE[0] <= g <= GAIN_RANGE[1]:               # también descarta NaN
+        if strict:
+            raise ValueError("La ganancia debe estar entre -24 y +24 dB")
+        g = 0.0
+    c["input_gain_db"] = g
+
+
+def _clean(cfg: dict[str, Any], strict: bool = False) -> dict[str, Any]:
     c = {**DEFAULTS, **{k: v for k, v in cfg.items() if k in DEFAULTS}}
+    _clean_input(c, strict)
     c["port"] = int(c["port"] or 8000)
     c["bitrate"] = int(c["bitrate"]) if int(c["bitrate"] or 0) in BITRATES else 128
     mount = str(c["mount"] or "/stream").strip()
@@ -51,8 +102,13 @@ def header_value(text: object) -> str:
 
 
 class StreamService:
-    def __init__(self, load_config: Callable[[], dict], save_config: Callable[[dict], None]) -> None:
+    def __init__(self, load_config: Callable[[], dict], save_config: Callable[[dict], None], *,
+                 input_opener: Callable | None = None, input_lister: Callable[[], list] | None = None) -> None:
         self._load, self._save = load_config, save_config
+        self._source = "mezcla"                       # copia de la fuente para el hilo de audio (sin leer el disco)
+        self._monitor_until = 0.0
+        self._closing = False
+        self.capture = InputCapture(self._on_input, opener=input_opener, lister=input_lister)
         self.frames: queue.Queue = queue.Queue(maxsize=400)
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -85,11 +141,21 @@ class StreamService:
             if k == "password" and not str(v):
                 continue                              # un campo vacío no borra la contraseña guardada
             cur[k] = v
-        _clean(cur)                                   # valida
+        _clean(cur, strict=True)                      # valida
         self._save(cur)
+        self._sync_capture()
 
     # ------------------------------------------------------------- audio (hilo de audio: rápido y sin bloquear)
     def feed(self, mix: np.ndarray) -> None:
+        if self._source == "mezcla":
+            self._put(mix)
+
+    def _on_input(self, block: np.ndarray) -> None:
+        """Bloque ya procesado de la entrada (hilo de audio de la captura)."""
+        if self._source == "entrada":
+            self._put(block)
+
+    def _put(self, mix: np.ndarray) -> None:
         if not (self._want_live or self._want_record):
             return
         try:
@@ -108,20 +174,71 @@ class StreamService:
             raise ValueError("Falta la dirección del servidor (en la pestaña Servidor)")
         if not c["password"]:
             raise ValueError("Falta la contraseña del servidor")
+        self._check_source(c)
+        self._monitor_until = 0.0
         self._want_live = True
+        self._sync_capture()
         self._ensure_thread()
 
     def disconnect(self) -> None:
         self._want_live = False
+        self._monitor_until = 0.0
         self._wake()
+        self._sync_capture()
 
     def record(self, on: bool) -> None:
         if on:
+            self._check_source(self.config())
             self._want_record = True
+            self._sync_capture()
             self._ensure_thread()
         else:
             self._want_record = False
             self._wake()
+            self._sync_capture()
+
+    @staticmethod
+    def _check_source(c: dict[str, Any]) -> None:
+        if c["source"] == "entrada" and not c["input_device"]:
+            raise ValueError("Elige la entrada de audio en la pestaña Fuente")
+
+    def input_monitor(self, on: bool) -> None:
+        """Abre la entrada solo para ver el nivel (sin transmitir); se apaga sola a los 120 s."""
+        if on:
+            self._check_source(self.config())
+        self._monitor_until = time.monotonic() + MONITOR_SECONDS if on and self.config()["source"] == "entrada" else 0.0
+        self._sync_capture()
+
+    def housekeeping(self) -> None:
+        """Lo llama el reloj del Playout: apaga el medidor vencido y cierra la entrada si ya nada la necesita
+        (p. ej. tras un error del hilo de envío). El cierre espera al hilo de captura: va en un hilo aparte."""
+        if self._monitor_until and time.monotonic() >= self._monitor_until:
+            self._monitor_until = 0.0
+        if self.capture.active and not self._capture_needed() and not self._closing:
+            self._closing = True
+
+            def close() -> None:
+                try:
+                    self._sync_capture()
+                finally:
+                    self._closing = False
+
+            threading.Thread(target=close, name="leonradio-input-close", daemon=True).start()
+
+    def _capture_needed(self, c: dict[str, Any] | None = None) -> bool:
+        c = c or self.config()
+        return bool(c["source"] == "entrada" and c["input_device"]
+                    and (self._want_live or self._want_record or self._monitor_until > time.monotonic()))
+
+    def _sync_capture(self) -> None:
+        """Abre, reconfigura o cierra la captura según la fuente y lo que se necesite (emitir, grabar o medir)."""
+        c = self.config()
+        self._source = c["source"]
+        need = self._capture_needed(c)
+        if need:
+            self.capture.start(c["input_device"], c["input_left"], c["input_right"], c["input_mode"], c["input_gain_db"])
+        else:
+            self.capture.stop()
 
     def set_song(self, artist: str | None, title: str | None) -> None:
         song = " - ".join(x for x in (artist, title) if x)
@@ -132,15 +249,18 @@ class StreamService:
 
     def shutdown(self) -> None:
         self._want_live = self._want_record = False
+        self._monitor_until = 0.0
         self._stop.set()
         if self._thread:
             self._thread.join(timeout=3)
+        self.capture.stop()
 
     def status(self) -> dict[str, Any]:
         secs = int(time.time() - self._since) if self._state == "live" and self._since else 0
         return {"state": self._state, "message": self._message, "seconds": secs, "kb": self._bytes // 1024,
                 "recording": self._want_record and bool(self._record_path), "record_path": self._record_path,
-                "song": self._song}
+                "song": self._song, "input": self.capture.state(),
+                "monitor": self._monitor_until > time.monotonic()}
 
     # ------------------------------------------------------------- hilo de envío
     def _wake(self) -> None:
@@ -178,6 +298,7 @@ class StreamService:
         enc = None
         backoff = 2.0
         retry_at = 0.0
+        last_audio = time.monotonic()
         try:
             while not self._stop.is_set() and (self._want_live or self._want_record or sock or rec):
                 c = self.config()
@@ -214,9 +335,15 @@ class StreamService:
                 # --- audio
                 try:
                     mix = self.frames.get(timeout=0.25)
+                    last_audio = time.monotonic()
                 except queue.Empty:
                     mix = None
-                if mix is None:
+                    now = time.monotonic()
+                    if c["source"] == "entrada" and (sock is not None or rec is not None):
+                        # falta la fuente (entrada ausente u ocupada): silencio a ritmo real, para no cortar a los oyentes
+                        mix = np.zeros((round(min(now - last_audio, 1.0) * SR), 2), np.float32)
+                    last_audio = now
+                if mix is None or not len(mix):
                     continue
                 pcm = (np.clip(mix, -1.0, 1.0) * 32767).astype("<i2")
                 data = enc.encode(pcm.tobytes())
@@ -255,6 +382,7 @@ class StreamService:
                 self._record_path = ""
             if self._state in ("live", "connecting", "reconnecting"):
                 self._set("stopped", "Desconectado")
+            self._sync_capture()                      # el hilo termina (error, 401…): la entrada no queda abierta
             while not self.frames.empty():
                 try:
                     self.frames.get_nowait()
