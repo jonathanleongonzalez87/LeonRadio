@@ -1,6 +1,6 @@
 # Estado de LeonRadio (para retomar en una sesión nueva)
 
-Última actualización: 2026-11-27 (v0.4.0). Lee esto primero; después `README.md`, `ROADMAP.md` y `docs/`.
+Última actualización: 2026-11-27 (v0.5.0). Lee esto primero; después `README.md`, `ROADMAP.md` y `docs/`.
 
 ## Qué es
 Automatizador de radio con estética de cabina vintage: motor **Python** (`core/`) + interfaz **HTML** (`ui/`),
@@ -29,6 +29,13 @@ Repo: https://github.com/jonathanleongonzalez87/LeonRadio · Proyecto «LeonRadi
 - **Streaming** (panel de Varios): Icecast 2 en MP3 con `lameenc`, reconexión, metadatos y grabación; probado contra un Icecast falso en las pruebas, **falta probar contra un servidor real**. Contraseña solo en `config.json`.
 - **Preferencias** (menú Archivo, Ctrl+,): tarjeta de sonido por salida (principal, Aux 1–4, Botonera; la escucha previa y las entradas solo se guardan). Ajustes en `%LOCALAPPDATA%\LeonRadio\config.json`.
 - Barra de menú, pantalla de carga (se cierra con un clic) y diseños guardados v10 (cambiar `KEY` en `main.js` los restablece).
+
+## Novedades de la 0.5.0
+- **Bloque de música (A4d):** un espacio largo de música es un bloque y la fórmula alterna canción a canción dentro de él.
+- **Streaming con fuente elegible (S4b):** la emisión toma la mezcla del motor o una entrada de audio (dispositivo, canales L/R, estéreo/mono, ganancia), con medidor de nivel y reintento sin cortar Icecast. Pendiente de verificar con dispositivos reales.
+- **Editar metadatos (A11):** título, artista, álbum, género, año, pista y carátula del archivo; guardar como copia o sobrescribir con respaldo y registro. Pendiente de verificar con la biblioteca real.
+- **Producción (colaboradora):** inventario de equipos (B1a) y mantenimiento de equipos (B1b).
+- Migraciones 16 a 18: solo agregan (la 16 reconstruye una tabla conservando todas las filas); la base se copia antes de migrar.
 
 ## Novedades de la 0.4.0
 - **Parrilla completa (A4c):** la Semana es una plantilla con nombre y vigencia («Parrilla 2026»); las franjas son cuatro globales (Madrugada, Mañana, Tarde, Noche) con horas ajustables por día; un programa puede tener un reloj distinto en cada hora.
