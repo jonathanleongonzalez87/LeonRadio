@@ -135,9 +135,9 @@ NORMAL = ["produccion.ver", "produccion.cerrar", "produccion.archivados", "produ
 
 
 def test_riesgo_de_comandos_produccion(host):
-    nuestros = [n for n in host.commands                                     # inventario (B1a) y mantenimiento (B1b) van en sus propios tests
+    nuestros = [n for n in host.commands                                     # inventario (B1a), mantenimiento (B1b) y cotizaciones (B1c-1) van en sus propios tests
                 if n.split(".")[0] in ("cliente", "contrato", "compromiso", "produccion")
-                and not n.startswith(("produccion.inv_", "produccion.mnt_"))]
+                and not n.startswith(("produccion.inv_", "produccion.mnt_", "produccion.cot_", "produccion.coti_"))]
     assert sorted(nuestros) == sorted(DATOS + NORMAL)
     assert all(host.command_risk[n] == "datos" for n in DATOS)
     assert all(host.command_risk[n] == "normal" for n in NORMAL)
