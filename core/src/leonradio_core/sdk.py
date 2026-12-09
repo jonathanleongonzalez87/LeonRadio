@@ -145,6 +145,7 @@ class Host:
         self.config: dict[str, Any] = config or load_json("station.json")
         self.station: str = self.config["short"]
         self.library_dir: str | None = None   # carpeta de la emisora (la fija el servidor)
+        self.playout: Any = None              # el Playout de la emisión (lo fija `builtin.register`); `None` en pruebas sin él
         self.home: Path = Path.home()         # de aquí salen Música, Descargas y Escritorio (las pruebas lo cambian)
         self.extra_roots: list[Path] = []     # carpetas permitidas adicionales (pruebas)
         self.db = _db.connect(db_path, shared=True)

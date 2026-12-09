@@ -591,6 +591,7 @@ def register(host: sdk.Host, output=None, autoplay: bool | None = None) -> Playo
 
     output = output or NullOutput()
     playout = Playout(host, output, autoplay=output.simulated if autoplay is None else autoplay)
+    host.playout = playout
 
     def target(ctx: sdk.Context) -> str:
         return ctx.state.get("explorer.target", "emision")
