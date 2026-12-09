@@ -78,6 +78,28 @@ const NODES = {
         if (f.kind === "select" || f.kind === "check") inp.blur();   // sin foco, el panel vuelve a redibujarse (medidor)
         ctx.refresh?.();
       });
+      if (f.kind === "date") {
+        // Fecha: se puede digitar (DD/MM/AAAA) o elegir en un calendario; vacío, el calendario abre en hoy.
+        const cal = document.createElement("input");
+        cal.type = "date"; cal.tabIndex = -1; cal.className = "u-fcal-nat"; cal.setAttribute("aria-hidden", "true");
+        const aIso = (t) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t.trim()); return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : ""; };
+        const btn = el("button", "u-fcal", "📅");
+        btn.type = "button"; btn.title = "Elegir en el calendario"; btn.setAttribute("aria-label", `Elegir fecha: ${f.label}`);
+        btn.addEventListener("click", () => {
+          cal.value = aIso(inp.value);
+          try { cal.showPicker(); } catch { cal.focus(); cal.click(); }
+        });
+        cal.addEventListener("change", () => {
+          const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cal.value);
+          if (!m) return;
+          inp.value = `${m[3]}/${m[2]}/${m[1]}`;
+          inp.dispatchEvent(new Event("change"));
+        });
+        const wrap = el("span", "u-fdate");
+        wrap.append(inp, btn, cal);
+        grid.append(lab, wrap);
+        return;
+      }
       grid.append(lab, inp);
     });
     return grid;
