@@ -3,6 +3,10 @@
 Automatizador de radio con experiencia de estación vintage, hecho para 2026.
 Estación de prueba: **RRC – Rockland Radio Colombia** (https://rocklandradio.co/).
 
+## Versión 0.6.0
+
+Novedades de la 0.6.0: nuevo panel **Generar cola** (Programación) que propone la cola de la Emisión desde la parrilla, hora por hora, con los relojes, las fórmulas y los rankings; solo al pulsar «Agregar al final de Emisión» se suma después de lo que ya espera, sin tocar lo que suena. Producción suma **Cotizaciones** a clientes con IVA, y todos los campos de fecha de Producción se pueden elegir en un **calendario** además de digitarlos. Al actualizar, la base se migra sola, con copia previa en la carpeta «copias».
+
 ## Versión 0.5.0
 
 Novedades de la 0.5.0: la fórmula de programación musical se aplica ahora sobre un **bloque de música** (un espacio largo que alterna canción a canción); el **streaming** puede tomar la mezcla del motor o una **entrada de audio** de la interfaz; nuevo panel **Editar metadatos** (título, artista, álbum, género, año, pista y carátula, con copia o sobrescritura con respaldo); y Producción suma **Inventario** y **Mantenimiento** de equipos. Al actualizar, la base se migra sola, con copia previa en la carpeta «copias».
@@ -73,6 +77,8 @@ Un **reloj** es la plantilla de una hora (música, pisadores, separadores, jingl
 Los **programas** los define Dirección (panel «Programas»): nombre, formato, estado, responsable y un color de una paleta de 20 tonos. La Parrilla solo los usa por referencia.
 
 ![Dirección: programas](docs/img/direccion-programas.png)
+
+El panel **Generar cola** (menú de paneles de Programación) arma la propuesta de las próximas 1 a 4 horas desde la parrilla: eliges el día y la hora, pulsas «Proponer», revisas la lista con su duración y los avisos, y recién con «Agregar al final de Emisión» entra a la cola.
 
 Los pantallazos de esta sección se regeneran con `tools/screenshots_parrilla.py` (ver el encabezado del script).
 
