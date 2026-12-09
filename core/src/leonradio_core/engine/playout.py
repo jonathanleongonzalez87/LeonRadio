@@ -309,6 +309,34 @@ class Playout:
         self._publish()
         return {"title": item["title"], "target": target, "file": item["file"]}
 
+    MAX_ADD_MANY = 400
+
+    def add_many(self, target: str, items: list[dict]) -> int:
+        """Agrega varios ficheros AL FINAL de una lista, todo o nada: valida todos antes de insertar el primero. Una sola toma
+        del candado del motor, un `_prefetch` y una publicación para todo el lote. No vacía ni reordena nada, no cambia lo que
+        suena ni inicia o pausa la reproducción. Cada fichero entra como copia con `uid` nuevo. Devuelve cuántos agregó."""
+        if not isinstance(items, (list, tuple)) or not items:
+            raise ValueError("no hay ficheros que agregar")
+        if len(items) > self.MAX_ADD_MANY:
+            raise ValueError(f"se pueden agregar hasta {self.MAX_ADD_MANY} ficheros de una vez")
+        for it in items:
+            if (not isinstance(it, dict) or it.get("file") not in files.FILE_TYPES or not isinstance(it.get("title"), str)
+                    or not isinstance(it.get("kind"), str) or isinstance(it.get("duration_ms"), bool)
+                    or not isinstance(it.get("duration_ms"), int) or it["duration_ms"] < 0):
+                raise ValueError("hay un fichero con datos no válidos: no se agregó ninguno")
+            if it["file"] == AUDIO and not (isinstance(it.get("path"), str) and it["path"]):
+                raise ValueError("hay un audio sin archivo: no se agregó ninguno")
+            if it["file"] == EVENT and not (isinstance(it.get("event"), dict) and it["event"].get("type") in files.EVENT_TYPES):
+                raise ValueError("hay un evento no válido: no se agregó ninguno")
+        copias = [files.copy_of(it) for it in items]
+        deck = self.deck(target)
+        with self.engine.lock:
+            for c in copias:
+                deck.add(c)
+        self._prefetch(force=True)
+        self._publish()
+        return len(copias)
+
     def add_to(self, target: str, spec: int | str) -> dict:
         """`spec`: id de un audio de la biblioteca (int) o clave de una plantilla de evento/otro (str)."""
         if isinstance(spec, str) and not spec.isdigit():
