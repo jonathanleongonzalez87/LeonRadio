@@ -26,7 +26,8 @@ MAX_FICHEROS = 400
 UMBRAL = 0.10                                      # diferencia entre lo propuesto y lo planeado que ya merece un aviso
 DIAS_CORTOS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 HORA = re.compile(r"^([01]\d|2[0-3]):00$")
-SIN_PROPUESTA = "no hay propuesta: genera una"
+SIN_PROPUESTA = "no hay propuesta: pulsa «Proponer»"
+RESERVADOS = ("Tanda", "Nota", "Marcador")      # filas que reservan tiempo sin audio propio
 TIPO_FILA = {"musica": "Música", "biblioteca": "Pieza", "hueco": "Tanda", "nota": "Nota", "marcador": "Marcador"}
 
 
@@ -317,7 +318,7 @@ def proponer(host, cuando: datetime, horas: int = 1, semilla: int | None = None)
             except ValueError:
                 prog = None
             if prog is None or prog["archived"]:
-                a.avisar("el programa de esta hora está archivado")
+                a.avisar(f"el programa de las {hh} está archivado")
             else:
                 hora["celda"]["programa"] = prog["nombre"]
                 clave = (celda["parrilla_id"], celda["inicio_hora"])
@@ -380,19 +381,23 @@ def proponer(host, cuando: datetime, horas: int = 1, semilla: int | None = None)
         hh = hora["inicio"].strftime("%H:%M")
         real = round(real_por_hora.get(hh, 0.0), 3)
         planeado = hora["planeado_s"]
+        reservado = round(sum(f["duracion_s"] for f in filas_por_hora.get(hh, [])
+                              if f["tipo"] in RESERVADOS and not f["titulo"].startswith("FALTA")), 3)
         if hora["reloj"] is not None:
             if planeado != 3600:
                 avisos_duracion.append(f"el reloj «{hora['reloj']}» de las {hh} suma {_mmss(planeado)} y no 60:00")
-            if abs(real - planeado) > UMBRAL * planeado:
-                avisos_duracion.append(f"la hora de las {hh} queda en {_mmss(real)} de {_mmss(planeado)}")
+            if abs(real + reservado - planeado) > UMBRAL * planeado:
+                avisos_duracion.append(f"la hora de las {hh} queda en {_mmss(real + reservado)} de {_mmss(planeado)}")
         salida_horas.append({"inicio": hora["inicio"].isoformat(), "fin": hora["fin"].isoformat(), "celda": hora["celda"],
-                             "planeado_s": planeado, "real_s": real, "filas": filas_por_hora.get(hh, [])})
+                             "planeado_s": planeado, "real_s": real, "reservado_s": reservado,
+                             "filas": filas_por_hora.get(hh, [])})
     avisos = list(dict.fromkeys([*a.avisos_protegidos, *a.avisos, *avisos_duracion]))
     if not items:
         avisos.append("no hay nada que proponer")
     return {"semilla": semilla, "generado": _ts(), "inicio": inicio.isoformat(),
             "fin": (inicio + timedelta(hours=horas)).isoformat(), "horas": salida_horas, "avisos": avisos, "items": items,
-            "planeado_s": sum(h["planeado_s"] for h in salida_horas), "real_s": round(sum(h["real_s"] for h in salida_horas), 3)}
+            "planeado_s": sum(h["planeado_s"] for h in salida_horas), "real_s": round(sum(h["real_s"] for h in salida_horas), 3),
+            "reservado_s": round(sum(h["reservado_s"] for h in salida_horas), 3)}
 
 
 # -- comandos y estado --------------------------------------------------------------------------------------------------------
@@ -439,9 +444,10 @@ def register(host: sdk.Host) -> None:
     def resumen(p: dict) -> dict:
         """Lo que va a `host.state`: sin ficheros, rutas ni claves de archivo."""
         return {"semilla": p["semilla"], "generado": p["generado"], "inicio": p["inicio"], "fin": p["fin"], "avisos": p["avisos"],
-                "planeado_s": p["planeado_s"], "real_s": p["real_s"], "ficheros": len(p["items"]),
+                "planeado_s": p["planeado_s"], "real_s": p["real_s"], "reservado_s": p["reservado_s"], "ficheros": len(p["items"]),
+
                 "horas": [{"inicio": h["inicio"], "fin": h["fin"], "celda": h["celda"], "planeado_s": h["planeado_s"],
-                           "real_s": h["real_s"],
+                           "real_s": h["real_s"], "reservado_s": h["reservado_s"],
                            "filas": [{k: f[k] for k in ("tipo", "titulo", "artista", "duracion_s", "en_cola", "espacio", "hora")}
                                      for f in h["filas"]]} for h in p["horas"]]}
 
@@ -459,7 +465,7 @@ def register(host: sdk.Host) -> None:
         d = date.fromisoformat(b["dia"])
         cuando = _local(host, datetime(d.year, d.month, d.day, int(b["hora"][:2])))
         if cuando < _ahora(host).replace(minute=0, second=0, microsecond=0):
-            raise ValueError("esa hora ya pasó: elige la actual o una posterior")
+            raise ValueError("esa hora ya pasó: elige la actual o una posterior")  # al pedirla; al cargar el texto apunta a «Proponer de nuevo»
         try:
             p = proponer(host, cuando, b["horas"])
         except ValueError:
@@ -471,6 +477,7 @@ def register(host: sdk.Host) -> None:
             guardada["p"] = {"generado": p["generado"], "items": p["items"], "avisos": p["avisos"],
                              "fin": datetime.fromisoformat(p["fin"])}
         host.set_state("generador.borrador", b)
+        host.set_state("generador.ultimo", None)
         host.set_state("generador.propuesta", resumen(p))
         return {"ficheros": len(p["items"]), "semilla": p["semilla"]}
 
@@ -478,6 +485,22 @@ def register(host: sdk.Host) -> None:
         with candado:
             guardada["p"] = None
         host.set_state("generador.propuesta", None)
+
+    def _descartar_y_fallar(mensaje: str):
+        guardada["p"] = None
+        host.set_state("generador.propuesta", None)
+        raise ValueError(mensaje)
+
+    def _vigentes(items: list[dict]) -> bool:
+        """¿Siguen activas en la biblioteca, con la misma ruta, todas las piezas de la propuesta?"""
+        pares = {(i["id"], i["path"]) for i in items if i["file"] == "audio"}
+        if not pares:
+            return True
+        ids = sorted({a for a, _ in pares})
+        with host.db_lock:
+            hoy = {f[0]: f[1] for f in host.db.execute(
+                f"SELECT id, path FROM assets WHERE status = 'active' AND id IN ({', '.join('?' * len(ids))})", ids)}
+        return all(hoy.get(a) == r for a, r in pares)
 
     def cargar(ctx) -> dict:
         with candado:
@@ -488,12 +511,15 @@ def register(host: sdk.Host) -> None:
             if playout is None:
                 raise ValueError("la emisión no está disponible")
             if _ts() - p["generado"] > VENCE_S:
-                raise ValueError("la propuesta es vieja: genérala otra vez")
+                _descartar_y_fallar("la propuesta es vieja (más de 30 min): pulsa «Proponer de nuevo»")
             if p["fin"] <= _ahora(host):
-                raise ValueError("la propuesta es de una hora que ya pasó")
+                _descartar_y_fallar("esa hora ya pasó: pulsa «Proponer de nuevo» con una hora actual")
+            if not _vigentes(p["items"]):
+                _descartar_y_fallar("la biblioteca cambió desde que se propuso: pulsa «Proponer de nuevo»")
             agregados = playout.add_many("emision", p["items"])
             guardada["p"] = None
         host.set_state("generador.propuesta", None)
+        host.set_state("generador.ultimo", (f"Se agregó 1 elemento al final de Emisión." if agregados == 1 else f"Se agregaron {agregados} elementos al final de Emisión."))
         return {"agregados": agregados}
 
     host.register_command("generador.campo", campo)

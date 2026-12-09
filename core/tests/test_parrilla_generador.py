@@ -110,8 +110,8 @@ def test_proponer_no_escribe_ni_toca_el_playout(host):
     antes_db, antes_estado = host.db.total_changes, dict(host.state)
     p = generador.proponer(host, cuando(8, 15), 2, semilla=5)
     assert host.db.total_changes == antes_db and host.state == antes_estado and Espia.llamadas == []
-    assert set(p) == {"semilla", "generado", "inicio", "fin", "horas", "avisos", "items", "planeado_s", "real_s"}
-    assert set(p["horas"][0]) == {"inicio", "fin", "celda", "planeado_s", "real_s", "filas"}
+    assert set(p) == {"semilla", "generado", "inicio", "fin", "horas", "avisos", "items", "planeado_s", "real_s", "reservado_s"}
+    assert set(p["horas"][0]) == {"inicio", "fin", "celda", "planeado_s", "real_s", "reservado_s", "filas"}
     assert p["items"] and all(i["file"] in ("audio", "event", "other") for i in p["items"])
 
 
@@ -374,7 +374,7 @@ def test_programa_sin_reloj_con_reloj_y_archivado(host):
     assert [i["kind"] for i in p["items"]] == ["marker", "music", "music"] and "escaleta" not in " ".join(p["avisos"])
     host.entities.writer("direccion").archive("programa", prog, who="local")
     p = generador.proponer(host, cuando(8), 1, semilla=1)
-    assert "el programa de esta hora está archivado" in p["avisos"] and not [i for i in p["items"] if i["kind"] == "marker"]
+    assert "el programa de las 08:00 está archivado" in p["avisos"] and not [i for i in p["items"] if i["kind"] == "marker"]
 
 
 # --- 11. duraciones -------------------------------------------------------------------------------------------------------------
@@ -492,7 +492,7 @@ def test_proponer_valida_y_deja_resumen(host):
     assert host.state["generador.borrador"] == {"dia": "2026-12-07", "hora": "08:00", "horas": 2}
     run(host, "generador.descartar")
     assert not host.state["generador.propuesta"]
-    assert err(host, "generador.cargar") == "no hay propuesta: genera una"
+    assert err(host, "generador.cargar") == "no hay propuesta: pulsa «Proponer»"
 
 
 def test_campo_guarda_borrador(host):
@@ -529,7 +529,7 @@ def test_cargar_agrega_al_final_sin_tocar_lo_que_suena(host):
     assert len(cola) == len(antes) + k and cola[:len(antes)] == antes
     assert host.state["playout.now"]["uid"] == now_antes and host.state["playout.playing"] is True
     assert not host.state["generador.propuesta"]
-    assert err(host, "generador.cargar") == "no hay propuesta: genera una"                # doble clic: no duplica
+    assert err(host, "generador.cargar") == "no hay propuesta: pulsa «Proponer»"                # doble clic: no duplica
     assert len(playout.deck("emision").queue) == len(antes) + k
 
 
@@ -549,10 +549,12 @@ def test_cargar_rechaza_vieja_hora_pasada_y_sin_playout(host, monkeypatch):
     con_playout(host)
     t0 = time.time()
     monkeypatch.setattr(generador, "_ts", lambda: t0 + generador.VENCE_S + 1)
-    assert err(host, "generador.cargar") == "la propuesta es vieja: genérala otra vez"
+    assert err(host, "generador.cargar") == "la propuesta es vieja (más de 30 min): pulsa «Proponer de nuevo»"
     monkeypatch.setattr(generador, "_ts", lambda: t0)
+    assert not host.state["generador.propuesta"]                                              # al fallar por vieja se descartó
+    run(host, "generador.proponer", dia="2026-12-07", hora="09:00", horas=1)
     monkeypatch.setattr(generador, "_ahora", lambda h: cuando(10, 30))                       # la hora 09–10 ya terminó
-    assert err(host, "generador.cargar") == "la propuesta es de una hora que ya pasó"
+    assert err(host, "generador.cargar") == "esa hora ya pasó: pulsa «Proponer de nuevo» con una hora actual"
 
 
 def test_generador_no_vacia_ni_quita(host):
@@ -569,7 +571,7 @@ def test_http_cargar_sin_propuesta_es_400(tmp_path, monkeypatch):
     app = create_app(tick=False, ui_dir=tmp_path / "no-hay-ui", addon_dirs=[])
     with TestClient(app) as c:
         r = c.post("/api/commands/generador.cargar", json={}, headers={"Origin": "http://testserver"})
-        assert r.status_code == 400 and "no hay propuesta: genera una" in r.text
+        assert r.status_code == 400 and "no hay propuesta: pulsa «Proponer»" in r.text
         assert "Traceback" not in r.text and ".py" not in r.text
 
 
@@ -638,7 +640,7 @@ def test_panel_sin_propuesta_y_con_propuestas(host):
     assert "Elige el día y la hora y pulsa «Proponer»; verás la lista antes de agregar nada." in t
     assert any(x.startswith("Solo propone: no suena nada") for x in t) and "Agregar al final de Emisión" not in t
     form = next(n for n in arbol["children"] if n["t"] == "form")
-    assert [f["label"] for f in form["fields"]] == ["Día", "Hora", "Horas"]
+    assert [f["label"] for f in form["fields"]] == ["Día", "Desde las", "Cuántas horas"]
     assert form["fields"][0]["options"][0]["label"] == "lun 07/12" and form["fields"][1]["value"] == "09:00"
     assert len(form["fields"][0]["options"]) == 7 and [o["value"] for o in form["fields"][2]["options"]] == ["1", "2", "3", "4"]
     d = parrilla_basica(host)
@@ -651,8 +653,8 @@ def test_panel_sin_propuesta_y_con_propuestas(host):
     arbol = dibujar(host)
     t = textos(arbol)
     texto = json.dumps(arbol, ensure_ascii=False)
-    assert "Agregar al final de Emisión" in t and "Otra propuesta" in t and "Descartar" in t
-    assert any(x.startswith("FALTA: Cuña protegida") for x in t)                                   # el aviso del protegido va primero
+    assert "Agregar al final de Emisión" in t and "Proponer de nuevo" in t and "Descartar" in t
+    assert any(x.startswith("Aviso: FALTA: Cuña protegida") for x in t)                                   # el aviso del protegido va primero
     assert any(x and x.startswith("Propuesto ") for x in t) and "no entra en la cola" in texto
     assert "Jonathan" not in texto and "C:" not in texto and ".mp3" not in texto and "path" not in texto
     run(host, "generador.proponer", dia="2026-12-12", hora="09:00", horas=4)                           # sábado: sin celda
@@ -673,4 +675,34 @@ def test_panel_sin_propuesta_con_ficheros_no_ofrece_agregar(host):
     asignar(host, d, r)
     run(host, "generador.proponer", dia="2026-12-07", hora="09:00", horas=1)
     t = textos(dibujar(host))
-    assert "no hay nada que proponer" in t and "Agregar al final de Emisión" not in t
+    assert "Aviso: no hay nada que proponer" in t and "Agregar al final de Emisión" not in t
+
+
+def test_tiempo_reservado_cuenta_en_el_aviso_de_duracion(host):
+    d = parrilla_basica(host)
+    r, _ = reloj(host, "Reloj Rock Uno", dict(tipo="musica", duracion_obj_s="48:00"), dict(momento_id=momento(host, "Tanda"), duracion_obj_s="12:00"))
+    asignar(host, d, r)
+    for n in range(30):
+        pieza(host, f"Pieza {n:03d}", 230)
+    p = generador.proponer(host, cuando(9), 1, semilla=1)
+    h = hora_de(p)
+    assert h["reservado_s"] == 720 and h["planeado_s"] == 3600 and p["reservado_s"] == 720
+    assert abs(h["real_s"] + 720 - 3600) < 240 and not any("queda en" in a for a in p["avisos"])
+
+
+def test_cargar_rechaza_si_la_biblioteca_cambio_y_confirma(host):
+    playout = con_playout(host)
+    prop_basica(host)
+    run(host, "generador.proponer", dia="2026-12-07", hora="09:00", horas=1)
+    host.db.execute("UPDATE assets SET status = 'retired'")
+    host.db.commit()
+    assert "la biblioteca cambió" in err(host, "generador.cargar")
+    assert not host.state["generador.propuesta"] and len(playout.deck("emision").queue) == 0
+    host.db.execute("UPDATE assets SET status = 'active'")
+    host.db.commit()
+    run(host, "generador.proponer", dia="2026-12-07", hora="09:00", horas=1)
+    k = run(host, "generador.cargar")["agregados"]
+    assert host.state["generador.ultimo"] == f"Se agregaron {k} elementos al final de Emisión."
+    assert any(x.startswith("Se agregaron") for x in textos(dibujar(host)))
+    run(host, "generador.proponer", dia="2026-12-07", hora="09:00", horas=1)
+    assert not host.state["generador.ultimo"]
