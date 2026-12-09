@@ -60,7 +60,7 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | A4c-3 | A | Programación: reloj por hora en programas de varias horas; panel y hoja «Semana» (migración 13) | 1 | hecho | A4c-2 | Programación | @jonathanleongonzalez87 |
 | A4d-1 | A | Programación: catálogo editable de momentos del reloj (tanda, cápsula, cuña protegida, mención, jingle, noticias, hora y clima…) | 2 | hecho | A4c-3 | Programación | @jonathanleongonzalez87 |
 | A4d-2 | A | Programación: fórmulas de programación musical en los relojes (patrón de categorías y Top N con ranking) | 2 | hecho | A4c-3 | Programación | @jonathanleongonzalez87 |
-| A4b | A | Programación: generador que propone la cola de la Emisión desde la parrilla («Agregar al final de Emisión») | 1 | en curso | A4d-1, A4d-2 | Programación | @jonathanleongonzalez87 |
+| A4b | A | Programación: generador que propone la cola de la Emisión desde la parrilla («Agregar al final de Emisión») | 1 | hecho | A4d-1, A4d-2 | Programación | @jonathanleongonzalez87 |
 | A4d-3 | A | Al Aire: panel de menciones (lo que el locutor debe leer en el reloj en curso) | 1 | pendiente | A4d-1, A4b | Al Aire | @jonathanleongonzalez87 |
 | A5 | A | Programación: reglas de rotación (separación de artista/título, por década) | 3 | pendiente | A4b | Programación | @jonathanleongonzalez87 |
 | A6a | A | Producción: clientes, contratos (pauta y patrocinio) y compromisos, con panel «Comercial» | 2 | hecho | S8 | Producción | @contactocergroup-art |
