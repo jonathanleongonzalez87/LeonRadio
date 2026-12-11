@@ -73,8 +73,8 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | B1a | B | Producción: inventario de equipos de estudio (entidad Equipo, migración 17, panel «Inventario» ▸ Equipos) | 2 | verificado | A6a | Producción | @contactocergroup-art |
 | B1b | B | Producción: mantenimiento de equipos (entidad Mantenimiento ligada a Equipo, pestaña «Mantenimientos») | 1 | verificado | B1a | Producción | @contactocergroup-art |
 | B1c-1 | B | Producción: cotizaciones a clientes (entidades Cotización + ítems, migración m19, panel «Cotizaciones»; total con IVA editable por cotización, sin PDF) | 2 | verificado | A6a | Producción | @contactocergroup-art |
-| B1c-2 | B | Producción: convertir una cotización aceptada en contrato de A6a (acción explícita) | 1 | hecho | B1c-1 | Producción | @contactocergroup-art |
-| B1d | B | Producción: registro de facturas ya emitidas, ligado al contrato (sin emitir ni DIAN; lo emite el contable externo) | 2 | hecho | A6a | Producción | @contactocergroup-art |
+| B1c-2 | B | Producción: convertir una cotización aceptada en contrato de A6a (acción explícita) | 1 | verificado | B1c-1 | Producción | @contactocergroup-art |
+| B1d | B | Producción: registro de facturas ya emitidas, ligado al contrato (sin emitir ni DIAN; lo emite el contable externo) | 2 | verificado | A6a | Producción | @contactocergroup-art |
 | B2 | B | Reportes de música, pauta y operación (#10, #11) | 3 | pendiente | A3, A6b | Producción | @contactocergroup-art |
 | B3a | B | Dirección: identidad y línea artística del programa (concepto, público, tono, slogan, qué suena y qué se evita; ficha en el panel «Programas»; solo `programa`, sin tocar la parrilla) | 1 | pendiente | S10 | Dirección | @contactocergroup-art |
 | B3b | B | Dirección: catálogo de formatos editable (magazín, musical, noticias…); `programa.formato` pasa de texto libre a formato del catálogo, migrando los programas existentes | 1 | pendiente | B3a | Dirección | @contactocergroup-art |
