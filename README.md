@@ -3,6 +3,10 @@
 Automatizador de radio con experiencia de estación vintage, hecho para 2026.
 Estación de prueba: **RRC – Rockland Radio Colombia** (https://rocklandradio.co/).
 
+## Versión 0.7.0
+
+Novedades de la 0.7.0: Producción suma **convertir una cotización aceptada en contrato** y el **registro de facturas** ligado al contrato (migración 20; solo registra las facturas que emite el contable externo). La versión ahora se ve en el splash y en Ayuda ▸ Acerca de. Al actualizar, la base se migra sola, con copia previa en la carpeta «copias».
+
 ## Versión 0.6.0
 
 Novedades de la 0.6.0: nuevo panel **Generar cola** (Programación) que propone la cola de la Emisión desde la parrilla, hora por hora, con los relojes, las fórmulas y los rankings; solo al pulsar «Agregar al final de Emisión» se suma después de lo que ya espera, sin tocar lo que suena. Producción suma **Cotizaciones** a clientes con IVA, y todos los campos de fecha de Producción se pueden elegir en un **calendario** además de digitarlos. Al actualizar, la base se migra sola, con copia previa en la carpeta «copias».
