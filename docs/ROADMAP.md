@@ -76,7 +76,9 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | B1c-2 | B | Producción: convertir una cotización aceptada en contrato de A6a (acción explícita) | 1 | hecho | B1c-1 | Producción | @contactocergroup-art |
 | B1d | B | Producción: registro de facturas ya emitidas, ligado al contrato (sin emitir ni DIAN; lo emite el contable externo) | 2 | hecho | A6a | Producción | @contactocergroup-art |
 | B2 | B | Reportes de música, pauta y operación (#10, #11) | 3 | pendiente | A3, A6b | Producción | @contactocergroup-art |
-| B3 | B | Dirección: identidad de programas, formatos, línea artística y talento | 3 | pendiente | S10 | Dirección | @contactocergroup-art |
+| B3a | B | Dirección: identidad y línea artística del programa (concepto, público, tono, slogan, qué suena y qué se evita; ficha en el panel «Programas»; solo `programa`, sin tocar la parrilla) | 1 | pendiente | S10 | Dirección | @contactocergroup-art |
+| B3b | B | Dirección: catálogo de formatos editable (magazín, musical, noticias…); `programa.formato` pasa de texto libre a formato del catálogo, migrando los programas existentes | 1 | pendiente | B3a | Dirección | @contactocergroup-art |
+| B3c | B | Dirección: ficha de talento (Persona: rol, programas en los que participa, bio breve; datos personales mínimos) | 1 | pendiente | S10 | Dirección | @contactocergroup-art |
 | B4 | B | Workspaces en el servidor y exportar/importar (#19) | 1 | pendiente | S5 | Núcleo | @jonathanleongonzalez87 |
 | B5 | B | Marca: firma LeonRadio, wordmark según el manual, retícula de fondo | 2 | pendiente | — | Marca | @jonathanleongonzalez87 |
 | B6 | B | Al Aire: comunicación interna y participación de la audiencia | 2 | pendiente | A9 | Al Aire | @jonathanleongonzalez87 |
