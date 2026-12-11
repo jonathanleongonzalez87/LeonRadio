@@ -409,6 +409,7 @@ tr.next td{color:var(--c-orange);font-weight:600}
   gap:.6cqw;color:#2b2218;text-align:center}
 .splash-text b{font:700 4.6cqw var(--display);letter-spacing:.04em}
 .splash-text b span{color:#c24a12}
+.splash-text b em{font:500 .36em var(--display);font-style:normal;letter-spacing:.06em;color:#5a4936;margin-left:.7em}
 .splash-text small{font:500 1.9cqw var(--display);letter-spacing:.06em;color:#5a4936}
 .splash-bar{width:46%;height:.7cqw;min-height:3px;border-radius:99px;background:rgba(43,34,24,.18);overflow:hidden}
 .splash-bar i{display:block;height:100%;width:8%;background:linear-gradient(90deg,#b8733a,#fd6724);transition:width .4s ease}

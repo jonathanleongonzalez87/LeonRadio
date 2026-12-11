@@ -45,7 +45,7 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | S2 | S | Al Aire: motor de audio real, listas de ficheros, crossfade, ducking, VU, historial (F1) | 3 | verificado | — | Al Aire | @jonathanleongonzalez87 |
 | S3 | S | Al Aire: Controles, Varios (Botonera, Eventos, Explorador, Navegador), Metadatos, Auxiliares, Preferencias de audio | 3 | hecho | S2 | Al Aire | @jonathanleongonzalez87 |
 | S4 | S | Al Aire: Streaming Icecast (MP3, metadatos, grabación) y Monitores remotos | 2 | hecho | S2 | Al Aire | @jonathanleongonzalez87 |
-| S4b | S | Al Aire: Streaming con fuente elegible (mezcla o entrada de audio: canales L/R, estéreo/mono, ganancia, nivel, reconexión sin cortar) | 2 | hecho | S4 | Al Aire | @jonathanleongonzalez87 |
+| S4b | S | Al Aire: Streaming con fuente elegible (mezcla o entrada de audio: canales L/R, estéreo/mono, ganancia, nivel, reconexión sin cortar) | 2 | verificado | S4 | Al Aire | @jonathanleongonzalez87 |
 | S5 | S | Núcleo: base de datos persistente y compartida (SQLite en archivo, migraciones, copia de seguridad) | 3 | verificado | — | Núcleo | @jonathanleongonzalez87 |
 | S6 | S | Núcleo: seguridad de la API (autenticación, validar rutas, origen, límites, modo red seguro) | 3 | verificado | — | Núcleo | @jonathanleongonzalez87 |
 | S8 | S | Núcleo: marco de entidades compartidas + Artista, Álbum, Género y Pieza (con su dueño) y panel «Entidades» | 2 | verificado | S5 | Núcleo | @jonathanleongonzalez87 |
@@ -58,9 +58,9 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | A4c-1 | A | Programación: semana como plantilla con nombre y vigencia (migración 11) | 1 | hecho | A4a | Programación | @jonathanleongonzalez87 |
 | A4c-2 | A | Programación: franjas globales (Madrugada, Mañana, Tarde, Noche) con horario por día; reemplaza las 16 sin borrar (migración 12) | 2 | hecho | A4c-1 | Programación | @jonathanleongonzalez87 |
 | A4c-3 | A | Programación: reloj por hora en programas de varias horas; panel y hoja «Semana» (migración 13) | 1 | hecho | A4c-2 | Programación | @jonathanleongonzalez87 |
-| A4d-1 | A | Programación: catálogo editable de momentos del reloj (tanda, cápsula, cuña protegida, mención, jingle, noticias, hora y clima…) | 2 | hecho | A4c-3 | Programación | @jonathanleongonzalez87 |
-| A4d-2 | A | Programación: fórmulas de programación musical en los relojes (patrón de categorías y Top N con ranking) | 2 | hecho | A4c-3 | Programación | @jonathanleongonzalez87 |
-| A4b | A | Programación: generador que propone la cola de la Emisión desde la parrilla («Agregar al final de Emisión») | 1 | hecho | A4d-1, A4d-2 | Programación | @jonathanleongonzalez87 |
+| A4d-1 | A | Programación: catálogo editable de momentos del reloj (tanda, cápsula, cuña protegida, mención, jingle, noticias, hora y clima…) | 2 | verificado | A4c-3 | Programación | @jonathanleongonzalez87 |
+| A4d-2 | A | Programación: fórmulas de programación musical en los relojes (patrón de categorías y Top N con ranking) | 2 | verificado | A4c-3 | Programación | @jonathanleongonzalez87 |
+| A4b | A | Programación: generador que propone la cola de la Emisión desde la parrilla («Agregar al final de Emisión») | 1 | verificado | A4d-1, A4d-2 | Programación | @jonathanleongonzalez87 |
 | A4d-3 | A | Al Aire: panel de menciones (lo que el locutor debe leer en el reloj en curso) | 1 | pendiente | A4d-1, A4b | Al Aire | @jonathanleongonzalez87 |
 | A5 | A | Programación: reglas de rotación (separación de artista/título, por década) | 3 | pendiente | A4b | Programación | @jonathanleongonzalez87 |
 | A6a | A | Producción: clientes, contratos (pauta y patrocinio) y compromisos, con panel «Comercial» | 2 | hecho | S8 | Producción | @contactocergroup-art |
@@ -69,10 +69,10 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | A8 | A | Al Aire: escaleta, guiones e invitados («Mi programa») | 3 | pendiente | S10 | Al Aire | @jonathanleongonzalez87 |
 | A9 | A | Núcleo: usuarios, roles y permisos por estación (antes S7; pospuesta por el dueño: por ahora todas las estaciones tienen acceso total para probar) | 3 | pendiente | S5, S6 | Núcleo | @jonathanleongonzalez87 |
 | A10 | A | Programación: taxonomía musical en red (géneros, subgéneros y fusiones como grafo; origen por país, ciudad e idioma; ámbito anglo/latino/otros) | 3 | pendiente | A3, A4a | Programación | @jonathanleongonzalez87 |
-| A11 | A | Programación: panel «Editar Metadatos» (título, artista, álbum, género, año, pista y carátula reales del archivo: guardar como copia o sobrescribir con respaldo y registro) | 3 | pendiente | S8 | Programación | @jonathanleongonzalez87 |
-| B1a | B | Producción: inventario de equipos de estudio (entidad Equipo, migración 17, panel «Inventario» ▸ Equipos) | 2 | hecho | A6a | Producción | @contactocergroup-art |
-| B1b | B | Producción: mantenimiento de equipos (entidad Mantenimiento ligada a Equipo, pestaña «Mantenimientos») | 1 | hecho | B1a | Producción | @contactocergroup-art |
-| B1c-1 | B | Producción: cotizaciones a clientes (entidades Cotización + ítems, migración m19, panel «Cotizaciones»; total con IVA editable por cotización, sin PDF) | 2 | hecho | A6a | Producción | @contactocergroup-art |
+| A11 | A | Programación: panel «Editar Metadatos» (título, artista, álbum, género, año, pista y carátula reales del archivo: guardar como copia o sobrescribir con respaldo y registro) | 3 | verificado | S8 | Programación | @jonathanleongonzalez87 |
+| B1a | B | Producción: inventario de equipos de estudio (entidad Equipo, migración 17, panel «Inventario» ▸ Equipos) | 2 | verificado | A6a | Producción | @contactocergroup-art |
+| B1b | B | Producción: mantenimiento de equipos (entidad Mantenimiento ligada a Equipo, pestaña «Mantenimientos») | 1 | verificado | B1a | Producción | @contactocergroup-art |
+| B1c-1 | B | Producción: cotizaciones a clientes (entidades Cotización + ítems, migración m19, panel «Cotizaciones»; total con IVA editable por cotización, sin PDF) | 2 | verificado | A6a | Producción | @contactocergroup-art |
 | B1c-2 | B | Producción: convertir una cotización aceptada en contrato de A6a (acción explícita) | 1 | pendiente | B1c-1 | Producción | @contactocergroup-art |
 | B1d | B | Producción: registro de facturas ya emitidas, ligado al contrato (sin emitir ni DIAN; lo emite el contable externo) | 2 | pendiente | A6a | Producción | @contactocergroup-art |
 | B2 | B | Reportes de música, pauta y operación (#10, #11) | 3 | pendiente | A3, A6b | Producción | @contactocergroup-art |

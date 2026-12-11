@@ -18,7 +18,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import addons, auth, backup, builtin, db, estaciones, library, meta, paths, sdk, security, settings
+from . import __version__, addons, auth, backup, builtin, db, estaciones, library, meta, paths, sdk, security, settings
 from .engine.monitor import MonitorHub
 from .engine.output import make_output
 
@@ -123,7 +123,7 @@ def create_app(
         with host.db_lock:
             db.close(host.db)
 
-    app = FastAPI(title="LeonRadio", version="0.6.0", lifespan=lifespan,
+    app = FastAPI(title="LeonRadio", version=__version__, lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)    # nadie los usa: menos superficie
     app.add_middleware(security.SecurityMiddleware, strict_host=strict_host)
     app.state.auth = auth.AuthState(require_auth=require_auth)
