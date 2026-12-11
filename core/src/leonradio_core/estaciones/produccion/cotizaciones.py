@@ -259,6 +259,34 @@ def totales(items, iva_pct) -> tuple[int, int, int]:
     return neto, iva, total
 
 
+# -- conversión a contrato de A6a (B1c-2) ------------------------------------------------------------------------------
+def convertir(host, id, codigo, desde, hasta, who: str) -> int:
+    """Crea un contrato de A6a desde una cotización aceptada y la marca con su `contrato_id`, todo en una transacción.
+    Copia cliente, tipo, valor (= total con IVA, snapshot) y descripción; el usuario completa código y vigencia.
+    Reutiliza `comercial.crear` (misma validación y mensajes de A6a). No agrega migración: usa `cotizacion.contrato_id`."""
+    reg = host.entities
+    try:
+        cot = reg.get("cotizacion", entities.check_id(id))
+        if cot["estado"] != "aceptada":
+            raise ValueError("solo se puede convertir una cotización aceptada")
+        if cot["contrato_id"]:
+            ya = reg.get("contrato", cot["contrato_id"])
+            raise ValueError(f"esta cotización ya se convirtió en el contrato {ya['codigo']}")
+        items = C.todas(reg, "cotizacion_item", where={"cotizacion_id": cot["id"]}, include_archived=True)
+        total = totales(items, cot["iva_pct"])[2]       # valida el tope de 64 bits ANTES de copiar el valor al contrato
+        datos = {"codigo": codigo, "cliente_id": cot["cliente_id"], "tipo": cot["tipo"],
+                 "desde": C.del_formulario(reg, "contrato", "desde", desde),
+                 "hasta": C.del_formulario(reg, "contrato", "hasta", hasta),
+                 "valor_cop": total, "descripcion": cot["descripcion"]}
+        with reg.transaction():                          # contrato + marca de la cotización: o quedan los dos o ninguno
+            nuevo = C.crear(host, "contrato", datos, who=who)
+            reg.writer("produccion").update("cotizacion", cot["id"], {"contrato_id": nuevo}, who=who)
+        return nuevo
+    except (sqlite3.Error, OverflowError) as exc:        # ValueError sube con su mensaje ya listo (propio o de A6a)
+        sdk.log.warning("Producción: no se pudo convertir la cotización (%s)", type(exc).__name__)
+        raise ValueError(C.INESPERADO) from None
+
+
 # -- estado del panel --------------------------------------------------------------------------------------------------
 def avisar(ctx, aviso: str | None = None, listo: str | None = None) -> None:
     ctx.set_state("produccion.cot_aviso", aviso)
@@ -270,9 +298,15 @@ def avisar_item(ctx, aviso: str | None = None, listo: str | None = None) -> None
     ctx.set_state("produccion.coti_listo", listo)
 
 
+def avisar_conv(ctx, aviso: str | None = None) -> None:
+    ctx.set_state("produccion.cot_conv_aviso", aviso)
+
+
 def _coti_reset(ctx) -> None:
     ctx.set_state("produccion.coti_sel", None)
+    ctx.set_state("produccion.cot_conv", None)       # al cambiar de cotización se cierra el sub-formulario de conversión
     avisar_item(ctx)
+    avisar_conv(ctx)
 
 
 def del_formulario(reg, clave: str, raw):
@@ -518,6 +552,55 @@ def register(host: sdk.Host) -> None:
                            ("produccion.coti_guardar", item_guardar, "datos")):
         host.register_command(name, fn, risk=risk)
 
+    # -- conversión a contrato de A6a (B1c-2) --------------------------------------------------------------------------
+    def convertir_ver(ctx, id=None) -> None:
+        if id is None:                                  # sin id = cerrar el sub-formulario de conversión
+            ctx.set_state("produccion.cot_conv", None)
+            avisar_conv(ctx)
+            return
+        cot = reg.get("cotizacion", entities.check_id(id))
+        if cot["estado"] != "aceptada":
+            avisar_conv(ctx, "Solo se puede convertir una cotización aceptada.")
+            raise ValueError("solo se puede convertir una cotización aceptada")
+        if cot["contrato_id"]:
+            avisar_conv(ctx, "Esta cotización ya se convirtió en un contrato.")
+            raise ValueError("esta cotización ya tiene contrato")
+        ctx.set_state("produccion.cot_conv", {"id": cot["id"], "borrador": {}})
+        avisar_conv(ctx)
+
+    def convertir_campo(ctx, **valores) -> None:
+        conv = ctx.state.get("produccion.cot_conv")
+        if not conv:
+            avisar_conv(ctx, "Abre primero «Convertir en contrato».")
+            raise ValueError("no hay una conversión abierta")
+        for k in valores:
+            if k not in ("codigo", "desde", "hasta"):
+                raise ValueError(f"«Conversión» no tiene el campo «{k}»")
+        textos = {k: (raw if isinstance(raw, str) else ("" if raw is None else str(raw))) for k, raw in valores.items()}
+        ctx.set_state("produccion.cot_conv", {**conv, "borrador": {**(conv.get("borrador") or {}), **textos}})
+        avisar_conv(ctx)
+
+    def convertir_cmd(ctx, id, codigo=None, desde=None, hasta=None) -> int:
+        conv = ctx.state.get("produccion.cot_conv")
+        if codigo is None and desde is None and hasta is None and conv and conv.get("id") == id:
+            b = conv.get("borrador") or {}              # desde el panel llega solo el id: el resto, del borrador
+            codigo, desde, hasta = b.get("codigo"), b.get("desde"), b.get("hasta")
+        try:
+            nuevo = convertir(host, id, codigo, desde, hasta, ctx.principal)
+        except ValueError as exc:
+            avisar_conv(ctx, f"No se convirtió: {exc}.")
+            raise
+        ctx.set_state("produccion.cot_conv", None)
+        avisar_conv(ctx)
+        avisar(ctx, listo=f"Cotización {reg.get('cotizacion', id)['codigo']} convertida en el contrato "
+                          f"{reg.get('contrato', nuevo)['codigo']}. Complétalo en «Comercial»: vigencia y detalles.")
+        return nuevo
+
+    for name, fn, risk in (("produccion.cot_convertir_ver", convertir_ver, "normal"),
+                           ("produccion.cot_conv_campo", convertir_campo, "normal"),
+                           ("produccion.cot_convertir", convertir_cmd, "datos")):
+        host.register_command(name, fn, risk=risk)
+
 
 # -- panel -------------------------------------------------------------------------------------------------------------
 POR_PAGINA = 50
@@ -669,7 +752,49 @@ class CotizacionesPanel(sdk.Editor):
             else:
                 ui.button("Cerrar cotización", "produccion.cot_cerrar")
         if fila is not None:
+            self._convertir(ui, ctx, fila, cli_por_id, por_cot.get(fila["id"], []))
             self._items(ui, ctx, fila, por_cot.get(fila["id"], []))
+
+    # -- convertir una cotización aceptada en contrato de A6a (B1c-2) --------------------------------------------------
+    def _convertir(self, ui: UI, ctx: sdk.Context, fila: dict, cli_por_id: dict, items: list[dict]) -> None:
+        st = ctx.state
+        if fila["contrato_id"]:
+            ui.separator()
+            try:
+                codigo = ctx.entities.get("contrato", fila["contrato_id"])["codigo"]
+            except Exception:  # noqa: BLE001 - nunca el texto técnico en pantalla
+                codigo = "—"
+            ui.label(f"Convertida en el contrato {codigo}. Para ajustar vigencia y detalles, abre «Comercial».", "ok")
+            return
+        if fila["estado"] != "aceptada":                 # el botón solo aparece cuando el cliente ya la aceptó
+            return
+        ui.separator()
+        conv = st.get("produccion.cot_conv")
+        if not conv or conv.get("id") != fila["id"]:
+            ui.label("El cliente aceptó esta cotización: puedes crear su contrato.", "muted")
+            ui.button("Convertir en contrato", "produccion.cot_convertir_ver", {"id": fila["id"]})
+            return
+        ui.label("Convertir en contrato", "title")
+        cli = cli_por_id.get(fila["cliente_id"])
+        ui.kv("Cliente", cli["nombre"] if cli else "—")
+        ui.kv("Tipo", TIPOS.get(fila["tipo"], "—"))
+        ui.kv("Valor (total con IVA de la cotización)", _total_tabla(items, fila["iva_pct"]))
+        ui.label("El valor se copia tal como está hoy; después el contrato es independiente de la cotización.", "muted")
+        if st.get("produccion.cot_conv_aviso"):
+            ui.label(st["produccion.cot_conv_aviso"], "warn")
+        b = conv.get("borrador") or {}
+        ui.form("produccion.cot_conv_campo", [
+            {"key": "codigo", "label": "Código del contrato", "kind": "text", "value": b.get("codigo", ""),
+             "placeholder": "Por ejemplo RRC-2026-001"},
+            {"key": "desde", "label": "Vigencia desde", "kind": "date", "value": b.get("desde", ""),
+             "placeholder": "DD/MM/AAAA"},
+            {"key": "hasta", "label": "Vigencia hasta", "kind": "date", "value": b.get("hasta", ""),
+             "placeholder": "DD/MM/AAAA"}])
+        ui.label("La cotización no trae la vigencia del contrato: complétala aquí. El resto se ajusta en «Comercial».",
+                 "muted")
+        with ui.row():
+            ui.button("Crear contrato", "produccion.cot_convertir", {"id": fila["id"]})
+            ui.button("Cancelar", "produccion.cot_convertir_ver")
 
     def _confirmar(self, ui: UI, fila: dict) -> None:
         ui.label(f"¿Archivar la cotización {fila['codigo']}?", "title")

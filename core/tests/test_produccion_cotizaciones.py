@@ -127,9 +127,11 @@ def test_solo_produccion_escribe_cotizacion(host):
 
 DATOS = ["cotizacion.crear", "cotizacion.editar", "cotizacion.archivar", "cotizacion.restaurar",
          "cotizacion_item.crear", "cotizacion_item.editar", "cotizacion_item.archivar", "cotizacion_item.restaurar",
-         "produccion.cot_campo", "produccion.cot_guardar", "produccion.coti_campo", "produccion.coti_guardar"]
+         "produccion.cot_campo", "produccion.cot_guardar", "produccion.coti_campo", "produccion.coti_guardar",
+         "produccion.cot_convertir"]
 NORMAL = ["produccion.cot_ver", "produccion.cot_cerrar", "produccion.cot_archivados", "produccion.cot_pagina",
-          "produccion.coti_ver", "produccion.coti_cerrar"]
+          "produccion.coti_ver", "produccion.coti_cerrar",
+          "produccion.cot_convertir_ver", "produccion.cot_conv_campo"]
 
 
 def test_riesgo_comandos_cotizaciones(host):
@@ -403,3 +405,89 @@ def test_cot_no_pisa_comercial(host):
     assert host.state["produccion.coti_sel"] == {"borrador": {}, "id": None}
     assert "Error en el editor" not in json.dumps(host.draw_editor("produccion.comercial"), ensure_ascii=False)
     assert "Error en el editor" not in json.dumps(host.draw_editor("produccion.cotizaciones"), ensure_ascii=False)
+
+
+# --- B1c-2: convertir una cotización aceptada en contrato -------------------------------------------------------------
+def test_convertir_crea_contrato(host):
+    cid = cliente(host, "Eni")
+    c = cot(host, cid, codigo="COT-9", tipo="patrocinio", estado="aceptada", descripcion="Patrocinio mañanas")
+    run(host, "cotizacion_item.crear", cotizacion_id=c, concepto="Cuña", cantidad=60,
+        valor_unitario="50.000", descuento_pct=10)
+    run(host, "cotizacion_item.crear", cotizacion_id=c, concepto="Mención", cantidad=10, valor_unitario=20000)
+    nuevo = run(host, "produccion.cot_convertir", id=c, codigo="rrc-2026-9", desde="01/01/2026", hasta="31/12/2026")
+    contrato = host.entities.get("contrato", nuevo)
+    assert contrato["codigo"] == "RRC-2026-9"                      # A6a normaliza a mayúsculas
+    assert contrato["cliente_id"] == cid and contrato["tipo"] == "patrocinio"
+    assert contrato["valor_cop"] == 3_451_000                      # neto 2.900.000 + IVA 19% 551.000 (snapshot)
+    assert contrato["desde"] == "2026-01-01" and contrato["hasta"] == "2026-12-31"
+    assert contrato["descripcion"] == "Patrocinio mañanas"
+    assert host.entities.get("cotizacion", c)["contrato_id"] == nuevo
+    assert host.state["produccion.cot_listo"].startswith("Cotización COT-9 convertida en el contrato RRC-2026-9")
+
+
+def test_convertir_exige_aceptada(host):
+    cid = cliente(host)
+    c = cot(host, cid, codigo="COT-B")                             # borrador por defecto
+    with pytest.raises(ValueError, match="solo se puede convertir una cotización aceptada"):
+        run(host, "produccion.cot_convertir", id=c, codigo="RRC-1", desde="01/01/2026", hasta="31/12/2026")
+    assert host.db.execute("SELECT COUNT(*) FROM contrato").fetchone()[0] == 0
+    assert host.entities.get("cotizacion", c)["contrato_id"] is None
+
+
+def test_convertir_no_dos_veces(host):
+    cid = cliente(host)
+    c = cot(host, cid, codigo="COT-C", estado="aceptada")
+    run(host, "cotizacion_item.crear", cotizacion_id=c, concepto="X", cantidad=1, valor_unitario=1000)
+    run(host, "produccion.cot_convertir", id=c, codigo="RRC-A", desde="01/01/2026", hasta="31/12/2026")
+    with pytest.raises(ValueError, match="ya se convirtió en el contrato RRC-A"):
+        run(host, "produccion.cot_convertir", id=c, codigo="RRC-B", desde="01/01/2026", hasta="31/12/2026")
+    assert host.db.execute("SELECT COUNT(*) FROM contrato").fetchone()[0] == 1
+
+
+def test_convertir_atomico_si_falla_codigo(host):
+    cid = cliente(host)
+    run(host, "contrato.crear", codigo="DUP", cliente_id=cid, tipo="pauta", desde="2026-01-01", hasta="2026-12-31")
+    c = cot(host, cid, codigo="COT-D", estado="aceptada")
+    run(host, "cotizacion_item.crear", cotizacion_id=c, concepto="X", cantidad=1, valor_unitario=1000)
+    with pytest.raises(ValueError, match="ya existe un contrato con ese código"):
+        run(host, "produccion.cot_convertir", id=c, codigo="dup", desde="01/01/2026", hasta="31/12/2026")
+    assert host.db.execute("SELECT COUNT(*) FROM contrato").fetchone()[0] == 1   # solo el contrato «DUP» previo
+    assert host.entities.get("cotizacion", c)["contrato_id"] is None             # la cotización NO quedó marcada
+
+
+def test_convertir_total_overflow_no_crea(host):
+    cid = cliente(host)
+    c = cot(host, cid, codigo="COT-OV", estado="aceptada")
+    run(host, "cotizacion_item.crear", cotizacion_id=c, concepto="Gigante", cantidad=10 ** 9,
+        valor_unitario="999999999999999999")
+    with pytest.raises(ValueError, match="el total es demasiado grande"):
+        run(host, "produccion.cot_convertir", id=c, codigo="RRC-OV", desde="01/01/2026", hasta="31/12/2026")
+    assert host.db.execute("SELECT COUNT(*) FROM contrato").fetchone()[0] == 0
+    assert host.entities.get("cotizacion", c)["contrato_id"] is None
+
+
+def test_panel_boton_convertir_solo_si_aceptada(host):
+    cid = cliente(host)
+    c = cot(host, cid, codigo="COT-P")                             # borrador: sin botón
+    run(host, "produccion.cot_ver", id=c)
+    assert "Convertir en contrato" not in _textos(host.draw_editor("produccion.cotizaciones"))
+    run(host, "cotizacion.editar", id=c, estado="aceptada")
+    assert "Convertir en contrato" in _textos(host.draw_editor("produccion.cotizaciones"))
+    run(host, "produccion.cot_convertir_ver", id=c)               # abre el sub-formulario
+    form = next(n for n in _walk(host.draw_editor("produccion.cotizaciones")) if n["t"] == "form"
+                and n["command"] == "produccion.cot_conv_campo")
+    assert [f["label"] for f in form["fields"]] == ["Código del contrato", "Vigencia desde", "Vigencia hasta"]
+
+
+def test_panel_convertir_flujo_completo(host):
+    cid = cliente(host, "Eni")
+    c = cot(host, cid, codigo="COT-UI", estado="aceptada")
+    run(host, "cotizacion_item.crear", cotizacion_id=c, concepto="X", cantidad=1, valor_unitario=1_000_000)
+    run(host, "produccion.cot_ver", id=c)
+    run(host, "produccion.cot_convertir_ver", id=c)
+    for k, v in (("codigo", "RRC-UI"), ("desde", "01/01/2026"), ("hasta", "31/12/2026")):
+        run(host, "produccion.cot_conv_campo", **{k: v})
+    nuevo = run(host, "produccion.cot_convertir", id=c)            # el panel manda solo el id; el resto, del borrador
+    contrato = host.entities.get("contrato", nuevo)
+    assert contrato["codigo"] == "RRC-UI" and contrato["valor_cop"] == 1_190_000   # 1.000.000 + IVA 19%
+    assert "Convertida en el contrato RRC-UI" in " ".join(t or "" for t in _textos(host.draw_editor("produccion.cotizaciones")))
