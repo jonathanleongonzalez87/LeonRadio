@@ -82,3 +82,18 @@ def m19_cotizaciones(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_cotizacion_cliente ON cotizacion(cliente_id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_cotizacion_fecha ON cotizacion(fecha)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_cotizacion_item_cot ON cotizacion_item(cotizacion_id, id)")
+
+
+def m20_facturas(conn: sqlite3.Connection) -> None:
+    """Facturas ya emitidas, ligadas a un contrato (B1d). Solo agrega: ninguna tabla existente se toca."""
+    std = """archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT NOT NULL"""
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS factura (id INTEGER PRIMARY KEY,
+        numero TEXT NOT NULL, numero_norm TEXT NOT NULL UNIQUE,
+        contrato_id INTEGER NOT NULL REFERENCES contrato(id),
+        fecha_emision TEXT NOT NULL, fecha_vencimiento TEXT, fecha_pago TEXT,
+        valor_cop INTEGER NOT NULL CHECK (valor_cop >= 0),
+        estado_pago TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado_pago IN ('pendiente','pagada')),
+        notas TEXT, {std})""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_factura_contrato ON factura(contrato_id, fecha_emision)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_factura_estado ON factura(estado_pago)")

@@ -71,4 +71,17 @@ COTIZACION_ITEM = Entity(
             Field("valor_unitario", "int", required=True), # COP >= 0 (reusa comercial._valor)
             Field("descuento_pct", "int")))                # 0-100; NULL = sin descuento
 
-ALL = (CLIENTE, CONTRATO, COMPROMISO, EQUIPO, MANTENIMIENTO, COTIZACION, COTIZACION_ITEM)
+FACTURA = Entity(
+    "factura", "factura", owner="produccion", label="Factura",
+    about="Factura ya emitida por RRC en su contable externo, ligada a un contrato", title="numero",
+    fields=(Field("numero", required=True, max_len=40),
+            Field("numero_norm", derived_from="numero", unique=True),
+            Field("contrato_id", "int", required=True, ref="contrato"),   # el cliente se deriva del contrato, no se copia
+            Field("fecha_emision", "date", required=True),
+            Field("fecha_vencimiento", "date"),            # opcional; deriva «vencida» si está pendiente y ya pasó
+            Field("fecha_pago", "date"),                   # opcional
+            Field("valor_cop", "int", required=True),      # total de la factura tal como se emitió; >= 0
+            Field("estado_pago", choices=("pendiente", "pagada")),  # default «pendiente» en el CRUD y en la tabla
+            Field("notas", max_len=2000)))
+
+ALL = (CLIENTE, CONTRATO, COMPROMISO, EQUIPO, MANTENIMIENTO, COTIZACION, COTIZACION_ITEM, FACTURA)
