@@ -1,6 +1,6 @@
 # Estado de LeonRadio (para retomar en una sesión nueva)
 
-Última actualización: 2026-11-27 (v0.6.0). Lee esto primero; después `README.md`, `ROADMAP.md` y `docs/`.
+Última actualización: 2026-12-11 (v0.7.0). Lee esto primero; después `README.md`, `ROADMAP.md` y `docs/`.
 
 ## Qué es
 Automatizador de radio con estética de cabina vintage: motor **Python** (`core/`) + interfaz **HTML** (`ui/`),
@@ -29,6 +29,11 @@ Repo: https://github.com/jonathanleongonzalez87/LeonRadio · Proyecto «LeonRadi
 - **Streaming** (panel de Varios): Icecast 2 en MP3 con `lameenc`, reconexión, metadatos y grabación; probado contra un Icecast falso en las pruebas, **falta probar contra un servidor real**. Contraseña solo en `config.json`.
 - **Preferencias** (menú Archivo, Ctrl+,): tarjeta de sonido por salida (principal, Aux 1–4, Botonera; la escucha previa y las entradas solo se guardan). Ajustes en `%LOCALAPPDATA%\LeonRadio\config.json`.
 - Barra de menú, pantalla de carga (se cierra con un clic) y diseños guardados v10 (cambiar `KEY` en `main.js` los restablece).
+
+## Novedades de la 0.7.0
+- **Cotización a contrato (B1c-2, Producción):** una cotización aceptada se convierte en contrato de A6a con una acción explícita. Pendiente de verificar con datos reales.
+- **Facturas (B1d, Producción):** registro de facturas ya emitidas, ligado al contrato (entidad Factura, migración 20; no emite ni va a la DIAN). Pendiente de verificar con datos reales.
+- **Versión visible:** la versión se ve en el splash y en Ayuda ▸ Acerca de.
 
 ## Novedades de la 0.6.0
 - **Generar cola (A4b):** panel de Programación que propone la cola de 1 a 4 horas desde la parrilla (relojes, fórmulas, rankings y bloques de música; determinista con semilla y sin repetir piezas) y, solo con «Agregar al final de Emisión», la suma al final de la lista sin tocar lo que suena. Pendiente de verificar con la biblioteca real.
