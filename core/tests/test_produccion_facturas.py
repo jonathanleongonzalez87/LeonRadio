@@ -209,6 +209,31 @@ def test_factura_fechas_locales_y_rango(host):
         run(host, "factura.editar", id=fid, fecha_emision="2101-01-01")
 
 
+def test_factura_vencimiento_y_pago_no_antes_de_emision(host):
+    _cid, con = base(host)
+    with pytest.raises(ValueError, match="«fecha de vencimiento» no puede ser anterior a «fecha de emisión»"):
+        factura(host, con, numero="OV", fecha_emision="2026-12-10", fecha_vencimiento="2026-12-01")
+    with pytest.raises(ValueError, match="«fecha de pago» no puede ser anterior a «fecha de emisión»"):
+        factura(host, con, numero="OP", fecha_emision="2026-12-10", fecha_pago="2026-12-01")
+    fid = factura(host, con, numero="OK", fecha_emision="2026-12-10", fecha_vencimiento="2026-12-31",
+                  fecha_pago="2026-12-15")                                  # >= emisión: sí pasa (pagar tarde es normal)
+    assert host.entities.get("factura", fid)["fecha_vencimiento"] == "2026-12-31"
+
+
+def test_factura_editar_una_fecha_sugiere_cambiar_la_otra(host):
+    _cid, con = base(host)
+    fid = factura(host, con, fecha_emision="2026-12-10")
+    with pytest.raises(ValueError, match="Cambia primero la otra fecha"):
+        run(host, "factura.editar", id=fid, fecha_pago="2026-12-01")       # en edición llega una sola fecha
+
+
+def test_factura_borrador_no_valida_orden_de_fechas(host):
+    """parcial=True (borrador del panel): solo el formato; el orden de fechas se exige al «Guardar»."""
+    out = facturas.preparar(host.entities, None,
+                            {"fecha_emision": "2026-12-10", "fecha_vencimiento": "2026-12-01"}, parcial=True)
+    assert out["fecha_vencimiento"] == "2026-12-01"
+
+
 # --- estado derivado «vencida» ----------------------------------------------------------------------------------------
 def test_estado_vencida_derivado_funcion():
     hoy = date(2026, 12, 10)

@@ -74,6 +74,15 @@ def preparar(reg, actual: dict | None, valores: dict, parcial: bool = False) -> 
     for k in FAC_FECHAS:
         if v.get(k) is not None:
             out[k] = _fecha_fac(v[k], FAC_ETIQUETA[k]).isoformat()
+    if not parcial and set(FAC_FECHAS) & set(v):   # vencimiento y pago nunca antes de la emisión (como A6a/B1c)
+        em = out.get("fecha_emision") if "fecha_emision" in v else (actual or {}).get("fecha_emision")
+        for k in ("fecha_vencimiento", "fecha_pago"):
+            x = out.get(k) if k in v else (actual or {}).get(k)
+            if em and x and date.fromisoformat(x) < date.fromisoformat(em):
+                texto = f"«{FAC_ETIQUETA[k]}» no puede ser anterior a «{FAC_ETIQUETA['fecha_emision']}»"
+                if actual is not None and not {"fecha_emision", k} <= set(v):   # en edición llega una sola fecha
+                    texto += ". Cambia primero la otra fecha"
+                raise ValueError(texto)
     if v.get("valor_cop") is not None:
         out["valor_cop"] = C._valor(v["valor_cop"])
     if v.get("estado_pago") is not None:
@@ -317,7 +326,8 @@ class FacturasPanel(sdk.Editor):
 
     def draw(self, ui: UI, ctx: sdk.Context) -> None:
         ui.label("Facturas", "title")
-        ui.label("Facturas que ya emitiste en tu contable, ligadas a un contrato: número, valor y estado de pago. "
+        ui.label("Facturas que ya emitiste en tu programa contable, ligadas a un contrato: número, valor y estado "
+                 "de pago. "
                  "Archivar no borra: la factura se puede restaurar.", "muted")
         try:
             facturas = C.todas(ctx.entities, "factura", include_archived=True)
@@ -413,7 +423,13 @@ class FacturasPanel(sdk.Editor):
         ui.label("Nueva factura" if fila is None else f"Factura {fila['numero']}", "title")
         if fila is not None and _estado_fac(fila, hoy) == "Vencida":
             ui.label(f"Vencida: el plazo de pago terminó el {C.fecha_corta(fila['fecha_vencimiento'])} y sigue "
-                     "pendiente. Cuando la paguen, cambia el estado a «Pagada».", "warn")
+                     "pendiente. Cuando la paguen, cambia el estado a «Pagada» y anota la fecha de pago.", "warn")
+        if fila is not None and fila["estado_pago"] == "pagada" and not fila["fecha_pago"]:
+            ui.label("Está marcada como «Pagada», pero falta la fecha de pago. Anótala para que el registro quede "
+                     "completo.", "warn")
+        elif fila is not None and fila["estado_pago"] == "pendiente" and fila["fecha_pago"]:
+            ui.label("Tiene fecha de pago pero sigue como «Pendiente». Si ya la pagaron, cambia el estado a "
+                     "«Pagada».", "warn")
         valores = ({k: x if isinstance(x, str) else "" for k, x in borrador.items()} if borrador is not None
                    else self._valores(con_por_id, cli_por_id, fila))
         ui.form("produccion.fac_campo", self._campos(contratos, cli_por_id, valores))
