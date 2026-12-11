@@ -466,6 +466,37 @@ def test_convertir_total_overflow_no_crea(host):
     assert host.entities.get("cotizacion", c)["contrato_id"] is None
 
 
+def test_convertir_no_archivada(host):
+    """Una cotización archivada «aceptada» no se puede convertir por API, aunque el panel oculte el botón."""
+    cid = cliente(host)
+    c = cot(host, cid, codigo="COT-AR", estado="aceptada")
+    run(host, "cotizacion_item.crear", cotizacion_id=c, concepto="X", cantidad=1, valor_unitario=1000)
+    run(host, "cotizacion.archivar", id=c)
+    with pytest.raises(ValueError, match="no se puede convertir una cotización archivada"):
+        run(host, "produccion.cot_convertir", id=c, codigo="RRC-AR", desde="01/01/2026", hasta="31/12/2026")
+    assert host.db.execute("SELECT COUNT(*) FROM contrato").fetchone()[0] == 0
+    assert host.entities.get("cotizacion", c)["contrato_id"] is None
+
+
+def test_convertir_rollback_al_fallar_la_marca(host, monkeypatch):
+    """Rollback real: el contrato ya está creado y falla el update de contrato_id → no queda el contrato ni la marca."""
+    cid = cliente(host)
+    c = cot(host, cid, codigo="COT-RB", estado="aceptada")
+    run(host, "cotizacion_item.crear", cotizacion_id=c, concepto="X", cantidad=1, valor_unitario=1000)
+    original = entities.Writer.update
+
+    def update_que_falla(self, name, id, values, who):      # falla solo al marcar la cotización, después de crear el contrato
+        if name == "cotizacion":
+            raise sqlite3.OperationalError("falla simulada al marcar contrato_id")
+        return original(self, name, id, values, who)
+
+    monkeypatch.setattr(entities.Writer, "update", update_que_falla)
+    with pytest.raises(ValueError):
+        run(host, "produccion.cot_convertir", id=c, codigo="RRC-RB", desde="01/01/2026", hasta="31/12/2026")
+    assert host.db.execute("SELECT COUNT(*) FROM contrato").fetchone()[0] == 0   # el contrato creado se revirtió
+    assert host.entities.get("cotizacion", c)["contrato_id"] is None             # la cotización sigue sin marca
+
+
 def test_panel_boton_convertir_solo_si_aceptada(host):
     cid = cliente(host)
     c = cot(host, cid, codigo="COT-P")                             # borrador: sin botón
@@ -476,7 +507,7 @@ def test_panel_boton_convertir_solo_si_aceptada(host):
     run(host, "produccion.cot_convertir_ver", id=c)               # abre el sub-formulario
     form = next(n for n in _walk(host.draw_editor("produccion.cotizaciones")) if n["t"] == "form"
                 and n["command"] == "produccion.cot_conv_campo")
-    assert [f["label"] for f in form["fields"]] == ["Código del contrato", "Vigencia desde", "Vigencia hasta"]
+    assert [f["label"] for f in form["fields"]] == ["Código", "Desde", "Hasta"]
 
 
 def test_panel_convertir_flujo_completo(host):

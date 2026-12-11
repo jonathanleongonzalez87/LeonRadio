@@ -265,21 +265,25 @@ def convertir(host, id, codigo, desde, hasta, who: str) -> int:
     Copia cliente, tipo, valor (= total con IVA, snapshot) y descripción; el usuario completa código y vigencia.
     Reutiliza `comercial.crear` (misma validación y mensajes de A6a). No agrega migración: usa `cotizacion.contrato_id`."""
     reg = host.entities
+    cid = entities.check_id(id)
     try:
-        cot = reg.get("cotizacion", entities.check_id(id))
-        if cot["estado"] != "aceptada":
-            raise ValueError("solo se puede convertir una cotización aceptada")
-        if cot["contrato_id"]:
-            ya = reg.get("contrato", cot["contrato_id"])
-            raise ValueError(f"esta cotización ya se convirtió en el contrato {ya['codigo']}")
-        items = C.todas(reg, "cotizacion_item", where={"cotizacion_id": cot["id"]}, include_archived=True)
-        total = totales(items, cot["iva_pct"])[2]       # valida el tope de 64 bits ANTES de copiar el valor al contrato
-        datos = {"codigo": codigo, "cliente_id": cot["cliente_id"], "tipo": cot["tipo"],
-                 "desde": C.del_formulario(reg, "contrato", "desde", desde),
-                 "hasta": C.del_formulario(reg, "contrato", "hasta", hasta),
-                 "valor_cop": total, "descripcion": cot["descripcion"]}
-        with reg.transaction():                          # contrato + marca de la cotización: o quedan los dos o ninguno
-            nuevo = C.crear(host, "contrato", datos, who=who)
+        desde_iso = C.del_formulario(reg, "contrato", "desde", desde)   # parseo del formulario: no necesita el lock
+        hasta_iso = C.del_formulario(reg, "contrato", "hasta", hasta)
+        with reg.transaction():                          # todo bajo db_lock: relectura, guardas, total y las dos escrituras
+            cot = reg.get("cotizacion", cid)             # relectura dentro de la transacción: dos operadores no crean dos contratos
+            if cot["archived"]:
+                raise ValueError("no se puede convertir una cotización archivada")
+            if cot["estado"] != "aceptada":
+                raise ValueError("solo se puede convertir una cotización aceptada")
+            if cot["contrato_id"]:
+                ya = reg.get("contrato", cot["contrato_id"])
+                raise ValueError(f"esta cotización ya se convirtió en el contrato {ya['codigo']}")
+            items = C.todas(reg, "cotizacion_item", where={"cotizacion_id": cot["id"]}, include_archived=True)
+            total = totales(items, cot["iva_pct"])[2]    # valida el tope de 64 bits ANTES de copiar el valor al contrato
+            datos = {"codigo": codigo, "cliente_id": cot["cliente_id"], "tipo": cot["tipo"],
+                     "desde": desde_iso, "hasta": hasta_iso,
+                     "valor_cop": total, "descripcion": cot["descripcion"]}
+            nuevo = C.crear(host, "contrato", datos, who=who)   # contrato + marca de la cotización: o quedan los dos o ninguno
             reg.writer("produccion").update("cotizacion", cot["id"], {"contrato_id": nuevo}, who=who)
         return nuevo
     except (sqlite3.Error, OverflowError) as exc:        # ValueError sube con su mensaje ya listo (propio o de A6a)
@@ -559,6 +563,9 @@ def register(host: sdk.Host) -> None:
             avisar_conv(ctx)
             return
         cot = reg.get("cotizacion", entities.check_id(id))
+        if cot["archived"]:
+            avisar_conv(ctx, "No se puede convertir una cotización archivada: restáurala primero.")
+            raise ValueError("no se puede convertir una cotización archivada")
         if cot["estado"] != "aceptada":
             avisar_conv(ctx, "Solo se puede convertir una cotización aceptada.")
             raise ValueError("solo se puede convertir una cotización aceptada")
@@ -592,8 +599,10 @@ def register(host: sdk.Host) -> None:
             raise
         ctx.set_state("produccion.cot_conv", None)
         avisar_conv(ctx)
-        avisar(ctx, listo=f"Cotización {reg.get('cotizacion', id)['codigo']} convertida en el contrato "
-                          f"{reg.get('contrato', nuevo)['codigo']}. Complétalo en «Comercial»: vigencia y detalles.")
+        cot = reg.get("cotizacion", id)
+        con = reg.get("contrato", nuevo)
+        avisar(ctx, listo=f"Cotización {cot['codigo']} convertida en el contrato {con['codigo']}. "
+                          "Ya está en «Comercial»: ahí puedes ajustar sus detalles.")
         return nuevo
 
     for name, fn, risk in (("produccion.cot_convertir_ver", convertir_ver, "normal"),
@@ -764,7 +773,8 @@ class CotizacionesPanel(sdk.Editor):
                 codigo = ctx.entities.get("contrato", fila["contrato_id"])["codigo"]
             except Exception:  # noqa: BLE001 - nunca el texto técnico en pantalla
                 codigo = "—"
-            ui.label(f"Convertida en el contrato {codigo}. Para ajustar vigencia y detalles, abre «Comercial».", "ok")
+            ui.label(f"Convertida en el contrato {codigo}. Se creó con el valor de la cotización de ese momento; "
+                     "si cambias esta cotización, el contrato no se actualiza. Para ajustarlo, abre «Comercial».", "ok")
             return
         if fila["estado"] != "aceptada":                 # el botón solo aparece cuando el cliente ya la aceptó
             return
@@ -775,23 +785,27 @@ class CotizacionesPanel(sdk.Editor):
             ui.button("Convertir en contrato", "produccion.cot_convertir_ver", {"id": fila["id"]})
             return
         ui.label("Convertir en contrato", "title")
+        ui.label(f"Se creará un contrato en «Comercial» con estos datos de la cotización {fila['codigo']}.", "muted")
         cli = cli_por_id.get(fila["cliente_id"])
         ui.kv("Cliente", cli["nombre"] if cli else "—")
         ui.kv("Tipo", TIPOS.get(fila["tipo"], "—"))
         ui.kv("Valor (total con IVA de la cotización)", _total_tabla(items, fila["iva_pct"]))
-        ui.label("El valor se copia tal como está hoy; después el contrato es independiente de la cotización.", "muted")
+        if not items:
+            ui.label("Esta cotización no tiene ítems: el contrato quedará con valor $ 0.", "warn")
+        ui.label("El valor queda fijo: es el total con IVA de hoy. Después el contrato es independiente de la "
+                 "cotización.", "muted")
         if st.get("produccion.cot_conv_aviso"):
             ui.label(st["produccion.cot_conv_aviso"], "warn")
         b = conv.get("borrador") or {}
-        ui.form("produccion.cot_conv_campo", [
-            {"key": "codigo", "label": "Código del contrato", "kind": "text", "value": b.get("codigo", ""),
-             "placeholder": "Por ejemplo RRC-2026-001"},
-            {"key": "desde", "label": "Vigencia desde", "kind": "date", "value": b.get("desde", ""),
-             "placeholder": "DD/MM/AAAA"},
-            {"key": "hasta", "label": "Vigencia hasta", "kind": "date", "value": b.get("hasta", ""),
-             "placeholder": "DD/MM/AAAA"}])
-        ui.label("La cotización no trae la vigencia del contrato: complétala aquí. El resto se ajusta en «Comercial».",
+        ui.label("Vigencia del contrato: complétala aquí (la cotización no la trae). El resto se ajusta en «Comercial».",
                  "muted")
+        ui.form("produccion.cot_conv_campo", [
+            {"key": "codigo", "label": "Código", "kind": "text", "value": b.get("codigo", ""),
+             "placeholder": "Por ejemplo RRC-2026-001"},
+            {"key": "desde", "label": "Desde", "kind": "date", "value": b.get("desde", ""),
+             "placeholder": "DD/MM/AAAA"},
+            {"key": "hasta", "label": "Hasta", "kind": "date", "value": b.get("hasta", ""),
+             "placeholder": "DD/MM/AAAA"}])
         with ui.row():
             ui.button("Crear contrato", "produccion.cot_convertir", {"id": fila["id"]})
             ui.button("Cancelar", "produccion.cot_convertir_ver")
