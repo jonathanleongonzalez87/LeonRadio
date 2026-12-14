@@ -48,7 +48,7 @@ const NODES = {
       let inp;
       if (f.kind === "select") {
         inp = document.createElement("select");
-        (f.options || []).forEach((o) => inp.append(new Option(o, o)));
+        (f.options || []).forEach((o) => inp.append(typeof o === "object" ? new Option(o.label, o.value) : new Option(o, o)));
         inp.value = String(f.value ?? "");
       } else {
         inp = document.createElement("input");
@@ -58,16 +58,48 @@ const NODES = {
         if (f.kind !== "check") inp.spellcheck = false;
         if (f.kind === "password") inp.autocomplete = "new-password";
       }
+      let err = null;
       inp.id = id;
       inp.className = f.kind === "check" ? "u-fchk" : "u-fin";
       inp.addEventListener("change", async () => {
         const v = f.kind === "check" ? inp.checked : f.kind === "number" ? Number(inp.value) : inp.value;
         inp.classList.remove("bad", "saved");
+        if (err) err.remove();
+        err = null;
         try { await runCommand(n.command, { [f.key]: v }); inp.classList.add("saved"); setTimeout(() => inp.classList.remove("saved"), 900); }
-        catch (e) { inp.classList.add("bad"); inp.title = e.message; }
+        catch (e) {
+          inp.classList.add("bad"); inp.title = e.message;
+          err = el("small", "u-ferr", e.message);              // el motivo, visible bajo el campo
+          err.setAttribute("role", "alert");
+          err.style.gridColumn = "1 / -1";
+          inp.after(err);
+        }
         if (f.kind === "password") inp.value = "";
+        if (f.kind === "select" || f.kind === "check") inp.blur();   // sin foco, el panel vuelve a redibujarse (medidor)
         ctx.refresh?.();
       });
+      if (f.kind === "date") {
+        // Fecha: se puede digitar (DD/MM/AAAA) o elegir en un calendario; vacío, el calendario abre en hoy.
+        const cal = document.createElement("input");
+        cal.type = "date"; cal.tabIndex = -1; cal.className = "u-fcal-nat"; cal.setAttribute("aria-hidden", "true");
+        const aIso = (t) => { const m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t.trim()); return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : ""; };
+        const btn = el("button", "u-fcal", "📅");
+        btn.type = "button"; btn.title = "Elegir en el calendario"; btn.setAttribute("aria-label", `Elegir fecha: ${f.label}`);
+        btn.addEventListener("click", () => {
+          cal.value = aIso(inp.value);
+          try { cal.showPicker(); } catch { cal.focus(); cal.click(); }
+        });
+        cal.addEventListener("change", () => {
+          const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(cal.value);
+          if (!m) return;
+          inp.value = `${m[3]}/${m[2]}/${m[1]}`;
+          inp.dispatchEvent(new Event("change"));
+        });
+        const wrap = el("span", "u-fdate");
+        wrap.append(inp, btn, cal);
+        grid.append(lab, wrap);
+        return;
+      }
       grid.append(lab, inp);
     });
     return grid;

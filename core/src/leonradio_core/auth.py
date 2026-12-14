@@ -20,7 +20,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from starlette.requests import HTTPConnection
 
-from . import paths, settings
+from . import __version__, paths, settings
 
 COOKIE = "leonradio_sesion"
 SESSION_SECONDS = 12 * 3600
@@ -242,7 +242,8 @@ def build_router(station: Callable[[], str], lan: Callable[[], list[str]] = lamb
         who = _resolve(request)
         state: AuthState = request.app.state.auth
         required = state.require_auth and not is_local_client(request)
-        data = {"auth_required": required, "authenticated": who is not None, "station": station()}
+        data = {"auth_required": required, "authenticated": who is not None, "station": station(),
+                "version": __version__}
         wait = state.guard.wait(request.client.host) if required and who is None and request.client else 0
         if wait:                                    # el bloqueo sobrevive a recargar la página
             data["retry_after"] = wait

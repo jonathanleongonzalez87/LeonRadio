@@ -1,4 +1,4 @@
-import { bus, connectEvents, getEditors, getInfo, logout, pauseRealtime, resumeRealtime } from "./api.js";
+import { bus, connectEvents, getEditors, getInfo, getSession, logout, pauseRealtime, resumeRealtime } from "./api.js";
 import { AreaManager, area, hasEditor, mapTree, split, toggleBeside } from "./areas.js";
 import { ensureAccess, onLoggedIn, showLogin } from "./login.js";
 import { initMenus } from "./menus.js";
@@ -150,6 +150,7 @@ async function signOut() {
 
 async function boot() {
   splash("Conectando con el motor…", 25);
+  getSession().then((s) => { const v = document.getElementById("splash-ver"); if (v && s.version) v.textContent = `v${s.version}`; }).catch(() => {});
   initTheme();
   tickClock(); setInterval(tickClock, 1000);
   const session = await ensureAccess();             // si hace falta clave, espera aquí; nada de la app se pide antes

@@ -1,6 +1,6 @@
 // Barra de menú (Archivo / Ver / Herramientas / Ayuda) y diálogo de Preferencias.
 // Todo el texto se escribe con textContent; las listas de dispositivos vienen del servidor y no son de confianza.
-import { getJSON, runCommand } from "./api.js";
+import { getJSON, getSession, runCommand } from "./api.js";
 
 const el = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -205,6 +205,9 @@ export function initMenus(api) {
       ["Acerca de LeonRadio", () => openDialog("Acerca de LeonRadio", [{
         label: "LeonRadio",
         build: (b) => {
+          const ver = el("p", "dlg-note", "Versión …");
+          b.append(ver);
+          getSession().then((s) => { ver.textContent = s.version ? `Versión ${s.version}` : ""; }).catch(() => { ver.textContent = ""; });
           b.append(el("p", "dlg-note", "Automatizador de radio con estética de cabina vintage."));
           b.append(el("p", "dlg-note", "Código GPL-3.0 · documentación y diseño CC BY-SA 4.0."));
         },

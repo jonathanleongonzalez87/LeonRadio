@@ -26,9 +26,11 @@ SALA_SQL = """CREATE TABLE sala (id INTEGER PRIMARY KEY,
     nombre TEXT NOT NULL, nombre_norm TEXT NOT NULL UNIQUE, capacidad INTEGER, estado TEXT, notas TEXT,
     archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT NOT NULL)"""
-EQUIPO = Entity("equipo", "equipo", owner="produccion", label="Equipo", about="Aparato de la sala",
-                fields=(Field("nombre", required=True), Field("sala_id", "int", ref="sala")))
-EQUIPO_SQL = """CREATE TABLE equipo (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, sala_id INTEGER REFERENCES sala(id),
+# Entidad ficticia de esta prueba (ejemplo del marco). Se llama «aparato» para no chocar con la entidad real
+# «equipo» de Producción (B1a, migración 17), que declara register_all.
+APARATO = Entity("aparato", "aparato", owner="produccion", label="Aparato", about="Aparato de la sala",
+                 fields=(Field("nombre", required=True), Field("sala_id", "int", ref="sala")))
+APARATO_SQL = """CREATE TABLE aparato (id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, sala_id INTEGER REFERENCES sala(id),
     archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT NOT NULL)"""
 
@@ -38,9 +40,9 @@ def host():
     h = sdk.Host(":memory:")
     estaciones.register_all(h)
     h.db.execute(SALA_SQL)
-    h.db.execute(EQUIPO_SQL)
+    h.db.execute(APARATO_SQL)
     h.entities.declare(SALA)
-    h.entities.declare(EQUIPO)
+    h.entities.declare(APARATO)
     h.entities.validate()
     return h
 
@@ -103,14 +105,14 @@ def test_archivar_no_borra(host):
 def test_ref_valida_y_no_archivada(host):
     w = host.entities.writer("produccion")
     sid = w.create("sala", {"nombre": "Sala Uno"}, who="local")
-    w.create("equipo", {"nombre": "Micrófono", "sala_id": sid}, who="local")
+    w.create("aparato", {"nombre": "Micrófono", "sala_id": sid}, who="local")
     with pytest.raises(ValueError, match="sala_id"):
-        w.create("equipo", {"nombre": "X", "sala_id": 999}, who="local")
+        w.create("aparato", {"nombre": "X", "sala_id": 999}, who="local")
     w.archive("sala", sid, who="local")
     with pytest.raises(ValueError, match="sala_id"):
-        w.create("equipo", {"nombre": "Y", "sala_id": sid}, who="local")
+        w.create("aparato", {"nombre": "Y", "sala_id": sid}, who="local")
     with pytest.raises(sqlite3_errors()):                        # el motor también lo impide (foreign_keys=ON)
-        host.db.execute("INSERT INTO equipo (nombre, sala_id, created_at, updated_at, created_by, updated_by) "
+        host.db.execute("INSERT INTO aparato (nombre, sala_id, created_at, updated_at, created_by, updated_by) "
                         "VALUES ('Z', 12345, 'a', 'a', 'x', 'x')")
 
 
@@ -307,13 +309,13 @@ def test_migraciones_nombre_y_orden():
 def test_entidades_declaradas_estan_en_docs(host):
     docs = (REPO / "docs" / "entidades.md").read_text(encoding="utf-8")
     for e in host.entities.all():
-        if e.name == "sala" or e.name == "equipo":               # ficticias de esta prueba
+        if e.name in ("sala", "aparato"):                        # ficticias de esta prueba
             continue
         assert f"`{e.table}`" in docs, f"falta `{e.table}` en docs/entidades.md"
 
 
 def test_nadie_escribe_tablas_de_entidades_fuera_del_marco(host):
-    tables = [e.table for e in host.entities.all() if e.managed and e.name not in ("sala", "equipo")]
+    tables = [e.table for e in host.entities.all() if e.managed and e.name not in ("sala", "aparato")]
     assert {"artista", "album", "genero"} <= set(tables)
     pat = re.compile(rf"\b(INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE|DELETE\s+FROM)\s+({'|'.join(tables)})\b", re.I)
     for f in SRC.rglob("*.py"):
@@ -329,11 +331,11 @@ def test_no_existe_delete_en_el_servicio():
 
 def test_check_declaration_detecta_deriva(host):
     assert entities.check_declaration(host.db, SALA) == []
-    assert entities.check_declaration(host.db, EQUIPO) == []
+    assert entities.check_declaration(host.db, APARATO) == []
     otra = Entity("sala", "sala", "produccion", "S", "s", (*SALA.fields, Field("extra")))
     assert any("extra" in p for p in entities.check_declaration(host.db, otra))
     assert any("UNIQUE" in p for p in entities.check_declaration(
-        host.db, Entity("equipo", "equipo", "produccion", "E", "e", (Field("nombre", unique=True),))))
+        host.db, Entity("aparato", "aparato", "produccion", "E", "e", (Field("nombre", unique=True),))))
 
 
 def test_sala_del_contrato(host):
@@ -368,7 +370,7 @@ def test_valores_raros_son_valueerror(host):
     with pytest.raises(ValueError):
         w.create("sala", {"nombre": "A", "capacidad": grande}, who="local")
     with pytest.raises(ValueError):
-        w.create("equipo", {"nombre": "A", "sala_id": grande}, who="local")
+        w.create("aparato", {"nombre": "A", "sala_id": grande}, who="local")
     with pytest.raises(ValueError):
         w.create("sala", {"nombre": "A", "capacidad": {"x": 1}}, who="local")
     with pytest.raises(ValueError, match="no válidos"):

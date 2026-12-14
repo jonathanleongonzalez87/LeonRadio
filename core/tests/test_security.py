@@ -78,6 +78,8 @@ def test_local_sin_clave_funciona(cfg):
         with c.websocket_connect("/ws"):
             pass
         assert c.get("/api/session").json()["auth_required"] is False
+        from leonradio_core import __version__
+        assert c.get("/api/session").json()["version"] == __version__
 
 
 @pytest.mark.parametrize("method,url", [

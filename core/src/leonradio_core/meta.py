@@ -52,6 +52,13 @@ def read_cover(path: str | Path) -> tuple[bytes, str] | None:
         tags = getattr(f, "tags", None)
         if tags is None:
             return None
+        blocks = tags.get("metadata_block_picture") if hasattr(tags, "get") and not hasattr(tags, "getall") else None
+        if blocks:                                                        # Ogg Vorbis / Opus
+            import base64
+
+            from mutagen.flac import Picture
+            pic = Picture(base64.b64decode(blocks[0]))
+            return bytes(pic.data), pic.mime or "image/jpeg"
         if hasattr(tags, "getall"):                                       # ID3
             apic = tags.getall("APIC")
             if apic:
