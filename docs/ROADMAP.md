@@ -53,7 +53,7 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | S9 | S | Núcleo: estaciones como módulos (registro, menú de editores por estación, convención de paneles; `builtin/` queda como motor de emisión compartido) | 2 | hecho | — | Núcleo | @jonathanleongonzalez87 |
 | A1 | A | Programación: detectar marcas intro/outro y loudness (en segundo plano tras el escaneo, #24) | 2 | hecho | S5 | Programación | @jonathanleongonzalez87 |
 | A2 | A | Programación: pisadores automáticos sobre la intro (#23) | 2 | pendiente | A1 | Programación | @jonathanleongonzalez87 |
-| A3 | A | Programación: metadatos de derechos en la Pieza: **productor fonográfico**, compositor, editorial e ISRC editables, con indicador de completitud y copia en el historial al emitir (#8; base de B2b y B2c) | 2 | pendiente | S8 | Programación | @jonathanleongonzalez87 |
+| A3 | A | Programación: base interna de derechos en la Pieza (productor fonográfico, compositor, editorial, ISRC) con copia en el historial al emitir e indicador de completitud (#8; base de B2b) | 2 | pendiente | S8 | Programación | @jonathanleongonzalez87 |
 | A4a | A | Programación: dayparts, relojes, categorías y parrilla (migración 8, comandos validados, «¿qué reloj toca a tal hora?») con panel «Parrilla» | 2 | hecho | S8 | Programación | @jonathanleongonzalez87 |
 | A4c-1 | A | Programación: semana como plantilla con nombre y vigencia (migración 11) | 1 | hecho | A4a | Programación | @jonathanleongonzalez87 |
 | A4c-2 | A | Programación: franjas globales (Madrugada, Mañana, Tarde, Noche) con horario por día; reemplaza las 16 sin borrar (migración 12) | 2 | hecho | A4c-1 | Programación | @jonathanleongonzalez87 |
@@ -76,8 +76,8 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | B1c-2 | B | Producción: convertir una cotización aceptada en contrato de A6a (acción explícita) | 1 | verificado | B1c-1 | Producción | @contactocergroup-art |
 | B1d | B | Producción: registro de facturas ya emitidas, ligado al contrato (sin emitir ni DIAN; lo emite el contable externo) | 2 | verificado | A6a | Producción | @contactocergroup-art |
 | B2a | B | Producción: asistente «Derechos musicales» (pasos con SAYCO y ACINPRO, estado, siguiente paso y recordatorio mensual; ver docs/planes/B2.md) | 2 | pendiente | — | Producción | @contactocergroup-art |
-| B2b | B | Producción: planilla mensual de ACINPRO (FO-R-02) generada desde el historial, a partir de la plantilla oficial | 2 | pendiente | A3, B2a | Producción | @contactocergroup-art |
-| B2c | B | Producción: planilla mensual de SAYCO (requiere su formato oficial) | 1 | pendiente | A3, B2b | Producción | @contactocergroup-art |
+| B2b | B | Producción: reporte interno mensual de ejecución musical (Excel propio con resumen por obra y registro cronológico, con todos los campos conocidos) | 2 | pendiente | A3, B2a | Producción | @contactocergroup-art |
+| B2c | B | Producción: mapear el reporte interno a los formatos oficiales de ACINPRO (FO-R-02) y SAYCO (cuando se priorice y se tenga su formato) | 1 | pendiente | A3, B2b | Producción | @contactocergroup-art |
 | B2d | B | Producción: reportes de pauta (contratado vs emitido) y de operación (#10) | 2 | pendiente | A6b | Producción | @contactocergroup-art |
 | B3a | B | Dirección: identidad y línea artística del programa (concepto, público, tono, slogan, qué suena y qué se evita; ficha en el panel «Programas»; solo `programa`, sin tocar la parrilla) | 1 | pendiente | S10 | Dirección | @contactocergroup-art |
 | B3b | B | Dirección: catálogo de formatos editable (magazín, musical, noticias…); `programa.formato` pasa de texto libre a formato del catálogo, migrando los programas existentes | 1 | pendiente | B3a | Dirección | @contactocergroup-art |
