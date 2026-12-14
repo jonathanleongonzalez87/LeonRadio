@@ -332,3 +332,10 @@ def m15_formulas(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE reloj ADD COLUMN formula_id INTEGER REFERENCES formula(id)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_reloj_formula ON reloj(formula_id)")
 
+
+
+def m21_derechos(conn: sqlite3.Connection) -> None:
+    """A3: base interna de derechos. Sello y notas en la pieza; sello copiado al historial. Solo esquema: nada se rellena aquí."""
+    for tabla, columna in (("assets", "label"), ("assets", "rights_notes"), ("playlog", "label")):
+        if columna not in {r["name"] for r in conn.execute(f"PRAGMA table_info({tabla})")}:
+            conn.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} TEXT")

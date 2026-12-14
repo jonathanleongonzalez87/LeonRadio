@@ -9,8 +9,15 @@ from pathlib import Path
 
 REPORT_COLUMNS = [
     "started_at", "ended_at", "played_ms", "file_type", "kind", "title", "artist",
-    "isrc", "composer", "publisher", "source", "output", "status",
+    "isrc", "label", "composer", "publisher", "source", "output", "status",
 ]
+
+
+def _seguro_csv(v):
+    """Antepone ' a un texto que una hoja de cálculo tomaría por fórmula (empieza por = + - @, tabulador o retorno de carro,
+    también tras espacios iniciales). Es la regla estándar anti-inyección de fórmulas: un título que empiece con «-» sale como «'-…».
+    Solo al exportar: la base no cambia. Los números no son texto y pasan tal cual."""
+    return "'" + v if isinstance(v, str) and v.lstrip(" ").startswith(("=", "+", "-", "@", "\t", "\r")) else v
 
 
 def now_utc() -> str:
@@ -34,7 +41,7 @@ def record_play(
 ) -> int:
     """Registra algo que sonó. Copia los metadatos del asset al momento de emitir."""
     meta = {"kind": "other", "title": "(sin título)", "artist": None,
-            "isrc": None, "composer": None, "publisher": None}
+            "isrc": None, "label": None, "composer": None, "publisher": None}
     if asset_id is not None:
         row = conn.execute("SELECT * FROM assets WHERE id = ?", (asset_id,)).fetchone()
         if row is None:
@@ -43,12 +50,12 @@ def record_play(
     meta.update({k: v for k, v in override.items() if k in meta and v is not None})
     cur = conn.execute(
         """INSERT INTO playlog (station, started_at, ended_at, played_ms, asset_id,
-               kind, title, artist, isrc, composer, publisher,
+               kind, title, artist, isrc, label, composer, publisher,
                source, output, commitment_id, status, file_type)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (station, started_at or now_utc(), ended_at, played_ms, asset_id,
          meta["kind"], meta["title"], meta["artist"], meta["isrc"],
-         meta["composer"], meta["publisher"], source, output, commitment_id, status, file_type),
+         meta["label"], meta["composer"], meta["publisher"], source, output, commitment_id, status, file_type),
     )
     conn.commit()
     return cur.lastrowid
@@ -79,7 +86,7 @@ def export_csv(
     with open(dest, "w", newline="", encoding="utf-8-sig") as fh:
         w = csv.writer(fh)
         w.writerow(REPORT_COLUMNS)
-        w.writerows([tuple(r) for r in rows])
+        w.writerows([tuple(_seguro_csv(v) for v in r) for r in rows])
     return len(rows)
 
 
