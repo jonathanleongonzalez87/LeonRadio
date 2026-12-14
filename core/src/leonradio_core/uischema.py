@@ -56,10 +56,11 @@ class UI:
         self._add({"t": "separator"})
 
     def table(self, columns: list[str], rows: list[list[object]], narrow_hide: list[int] | None = None,
-              file_list: dict | None = None) -> None:
+              file_list: dict | None = None, wrap: list[int] | None = None) -> None:
         """`narrow_hide`: índices de columnas que se ocultan cuando el área es angosta (p. ej. en el teléfono).
-        `file_list`: {"target", "uids", "selected"} hace las filas elegibles (clic), arrastrables y borrables (Supr)."""
-        self._add({"t": "table", "columns": columns, "nh": narrow_hide or [], "list": file_list,
+        `file_list`: {"target", "uids", "selected"} hace las filas elegibles (clic), arrastrables y borrables (Supr).
+        `wrap`: índices de columnas cuyo texto baja de línea en vez de recortarse con «…»."""
+        self._add({"t": "table", "columns": columns, "nh": narrow_hide or [], "list": file_list, "wrap": wrap or [],
                    "rows": [[c if isinstance(c, dict) else (str(c) if c is not None else "") for c in r] for r in rows]})
 
     @staticmethod

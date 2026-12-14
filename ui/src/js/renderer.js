@@ -32,6 +32,11 @@ const NODES = {
   progress: (n) => {
     const w = el("div", "u-col");
     const bar = el("div", "u-prog");
+    bar.setAttribute("role", "progressbar");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", "100");
+    bar.setAttribute("aria-valuenow", String(Math.round(n.value * 100)));
+    bar.setAttribute("aria-label", n.text || "Progreso");
     const fill = el("i");
     fill.style.width = `${Math.round(n.value * 1000) / 10}%`;
     bar.append(fill);
@@ -168,6 +173,7 @@ const NODES = {
   table: (n, ctx) => {
     const t = el("table", "u-tab");
     const nh = new Set(n.nh || []);
+    const wr = new Set(n.wrap || []);
     const head = el("tr");
     n.columns.forEach((c, i) => head.append(el("th", nh.has(i) ? "nh" : "", c)));
     const thead = el("thead");
@@ -198,7 +204,9 @@ const NODES = {
           td.append(sw, el("span", "u-sw-name", String(c.text ?? "")));
           tr.append(td);
         } else {
-          tr.append(el("td", nh.has(i) ? "nh" : "", c));
+          const td = el("td", ((nh.has(i) ? "nh" : "") + (wr.has(i) ? " wrap" : "")).trim(), c);
+          td.title = td.textContent;                       // celdas largas se recortan con «…»: el texto completo queda en el título
+          tr.append(td);
         }
       });
       const uid = fl ? fl.uids[idx] : null;

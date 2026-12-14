@@ -78,6 +78,9 @@ button,select{font:inherit;color:inherit}
 .u-prog>i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,var(--c-bronze-d),var(--c-orange));transition:width .9s linear}
 .u-prog::after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 9px,rgba(0,0,0,.35) 9px 10px)}
 .u-prog-t{font:500 12px ui-monospace,Consolas,monospace;color:var(--ink-2)}
+.der-barras>.u-col:has(>.u-prog){gap:3px;margin-bottom:6px}      /* panel Derechos: la cifra pertenece a la barra de arriba, no a la siguiente */
+.u-tab td.wrap{white-space:normal;max-width:none;overflow:visible;overflow-wrap:anywhere}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 table.u-tab{width:100%;border-collapse:collapse;font-size:12.5px}
 .u-tab th{position:sticky;top:0;background:var(--surface);text-align:left;font:500 11px var(--display);letter-spacing:.06em;
   text-transform:uppercase;color:var(--c-bronze);padding:4px 8px;border-bottom:1px solid rgba(197,143,94,.4)}
@@ -304,9 +307,39 @@ tr.next td{color:var(--c-orange);font-weight:600}
   url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23b08850' stroke-width='1.4'%3E%3Cpath d='M12 2l8.66 5v10L12 22l-8.66-5V7z'/%3E%3C/svg%3E")}
 .ml-art img{display:block;width:100%;height:100%;object-fit:cover}
 .ml-pie{justify-content:flex-start}
+.ml-th-chk,.ml-chk{width:44px;padding:0!important}
+.ml-chk-l{display:flex;align-items:center;justify-content:center;min-width:32px;min-height:32px;cursor:pointer}
+.ml-chk-l input{width:16px;height:16px;margin:0;accent-color:var(--c-orange);cursor:pointer}
+.ml-lote{position:sticky;bottom:0;z-index:4;display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto;padding:10px 12px;
+  border:1px solid var(--c-bronze-d);border-radius:6px;background:var(--surface);box-shadow:0 -4px 10px rgba(0,0,0,.35)}
+.ml-lote[hidden]{display:none}
+.ml-todo{align-self:flex-start}
+.ml-lote-fila{align-items:center}
+.ml-lote-n{flex:1 1 auto;font-weight:600;color:var(--ink)}
+.ml-estado{margin:0}.ml-estado:empty{display:none}
+.ml-form{display:grid;grid-template-columns:minmax(120px,max-content) minmax(0,1fr) max-content;gap:8px 12px;align-items:center}
+.ml-vaciar-c{display:flex;align-items:center;gap:6px}
+.ml-vaciar{font:500 12px var(--display);color:var(--ink-2);cursor:pointer}
+.ml-confirma{display:flex;flex-direction:column;gap:8px}
+.ml-form .u-fin:focus,.ml-lote .u-btn:focus-visible,.ml-chk-l input:focus-visible{outline:2px solid var(--c-orange);outline-offset:1px}
+@media (max-width:520px){.ml-form{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:700px){.ml-opt{display:none}}
-.meta-confirm-t{margin:0;font:700 14px var(--display);color:var(--c-cream)}
+.meta-confirm-t{margin:0;font:700 14px var(--display);color:var(--ink)}
+/* Tema claro: los tonos de etiqueta (bronce, fieltro y naranja claros) no llegan a 4,5:1 sobre --bg/--surface; el naranja no es texto sobre fondo claro.
+   Contraste sobre --surface (#e6dccf): bronce-d 4,57; verde #2f6b2c 4,76; tinta 11,30. Antes: crema 1,12; bronce 2,08; fieltro 1,95; naranja 2,17. */
+:root[data-theme="light"] .u-label.warn,:root[data-theme="light"] .u-label.accent{color:var(--c-bronze-d)}
+:root[data-theme="light"] .u-label.ok{color:#2f6b2c}
 .meta-cambios{margin:0;padding-left:18px;font-size:12.5px;color:var(--ink)}
+.meta-cambios li{overflow-wrap:anywhere}
+.meta-der{display:flex;flex-direction:column;gap:10px}
+.meta-der-campos{display:flex;flex-direction:column;gap:12px;max-width:62ch}
+.meta-der-f{display:flex;flex-direction:column;gap:4px}
+.meta-der-f textarea.u-fin{resize:vertical;min-height:64px}
+.meta-der .u-fin:focus,.meta-der .u-btn:focus-visible{outline:2px solid var(--c-orange);outline-offset:1px}
+.meta-editor .u-btn:disabled,.meta-der .u-btn:disabled,.ml-lote .u-btn:disabled{opacity:.5;cursor:not-allowed}
+.meta-ayuda{max-width:60ch}
+.meta-cont{font-family:ui-monospace,Consolas,monospace;margin-left:6px}
+.meta-der-acc{align-items:center}
 @media (max-width:520px){.meta-top{flex-direction:column}.meta-fields{grid-template-columns:minmax(0,1fr)}}
 
 /* ---- teclas de reproducción tipo pletina ---- */
@@ -601,3 +634,13 @@ button.rel-fila{cursor:pointer}
 .rel-sw{width:13px;height:13px;flex:none;border:1px solid var(--c-ink);border-radius:2px}
 .rel-vacio-txt{margin:0;align-self:center;font:italic 12px var(--body);color:var(--c-g700)}
 @container (min-width:820px){.rel-leyenda{column-count:2;column-gap:18px}}
+
+/* ---- A3b: objetivos táctiles de 44 px (al final para ganar a las reglas base de .u-btn.sm y .u-fin) ---- */
+@media (pointer:coarse){
+  .u-btn{min-height:44px}
+  .u-btn.sm{min-height:44px;padding:8px 14px}
+  .u-fin,select.u-fin{min-height:44px}
+  .u-fchk{width:24px;height:24px}
+  .ml-chk-l{min-width:44px;min-height:44px}
+  .ml-chk-l input{width:24px;height:24px}
+}

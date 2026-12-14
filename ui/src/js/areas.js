@@ -244,8 +244,15 @@ export class AreaManager {
       view.last = sig;
       if (!this.stores.has(view.id)) this.stores.set(view.id, {});
       const top = view.body.scrollTop;                       // conservar el desplazamiento al redibujar
+      const btn = ae && ae.tagName === "BUTTON" && view.body.contains(ae)       // un botón con foco (p. ej. «Cancelar») no debe perderlo
+        ? { texto: ae.textContent, aria: ae.getAttribute("aria-label"), n: [...view.body.querySelectorAll("button")].filter((b) => b.textContent === ae.textContent).indexOf(ae) }
+        : null;
       view.body.replaceChildren(render(tree, { refresh: () => this.refreshAll(), store: this.stores.get(view.id) }));
       view.body.scrollTop = top;
+      if (btn) {
+        const igual = [...view.body.querySelectorAll("button")].filter((b) => b.textContent === btn.texto && b.getAttribute("aria-label") === btn.aria);
+        (igual[Math.max(0, btn.n)] || igual[0])?.focus({ preventScroll: true });
+      }
     } catch (e) {
       console.error(`editor ${view.editor}:`, e);
       view.last = "";
