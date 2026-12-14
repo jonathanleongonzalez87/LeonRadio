@@ -23,7 +23,7 @@ Objetivo: tener **prueba de lo que sonó**, no de lo que se programó. Sirve par
 ## Reportes (F4)
 - **Música para sociedades de gestión.** Pendiente confirmar a cuál(es) reporta RRC y su formato exacto; el CSV base ya incluye los campos comunes.
 - **Constancia de pauta** por cliente: fecha/hora de cada emisión + contratado vs emitido.
-- **Cumplimiento:** `commitment_status()` devuelve contratado, emitido y faltante; el panel **Cumplimiento de pauta** de Producción (A6b, pendiente) lo calculará desde este historial con franja y caché; F4 añade alertas antes del vencimiento.
+- **Cumplimiento:** el panel **Cumplimiento de pauta** de Producción (A6b, `estaciones/produccion/cumplimiento.py`) calcula contratado vs emitido desde este historial, respetando vigencia y franja (hora de la emisora) y con caché por `host`; cuenta una emisión por su `commitment_id` (A7) o, si no lo tiene, por cuña dentro de ventana y franja. El viejo `commitment_status()` (sin franja ni cuña) queda solo para `test_core.py`. F4 añadirá alertas antes del vencimiento.
 - **Operación:** fallas, silencios, interrupciones.
 
 ## Pendiente de definir

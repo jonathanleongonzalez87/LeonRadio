@@ -8,6 +8,7 @@ from ... import sdk
 from ...entities import norm
 from ...uischema import UI
 from . import comercial as C
+from . import cumplimiento as CU
 
 POR_PAGINA = 50
 PESTANAS = (("cliente", "Clientes"), ("contrato", "Contratos"), ("compromiso", "Pauta"))
@@ -16,6 +17,10 @@ CONTEO = {"cliente": ("cliente", "clientes"), "contrato": ("contrato", "contrato
 SIN_ARCHIVADOS = {"cliente": "No hay clientes archivados.", "contrato": "No hay contratos archivados.",
                   "compromiso": "No hay pautas archivadas."}
 NOTA_FRANJA = "Si la franja cruza la medianoche (de 22:00 a 02:00) también vale. Si la dejas vacía, cuenta todo el día."
+NOTA_CUMPLIMIENTO = ("Cuenta las emisiones completas de la cuña dentro de la vigencia y la franja (hora de la emisora). "
+                     "No cuenta cuñas tocadas fuera de la biblioteca ni menciones en vivo.")
+ESTADO_TEXTO = {"por empezar": "Por empezar", "en curso": "En curso", "atrasado": "Atrasado",
+                "cumplido": "Cumplido", "vencido": "Vencido"}
 
 
 def _pesos(v) -> str:
@@ -356,3 +361,41 @@ class ComercialPanel(sdk.Editor):
                 {"key": "franja_hasta", "label": "Franja hasta", "kind": "text", "value": v.get("franja_hasta", ""),
                  "placeholder": "Opcional, HH:MM, por ejemplo 10:00"},
                 {"key": "notas", "label": "Notas", "kind": "text", "value": v.get("notas", ""), "placeholder": "Opcional"}]
+
+
+class CumplimientoPanel(sdk.Editor):
+    """Contratado vs emitido, leído del historial. Solo lectura: no toca datos (se puede acoplar en «Varios»)."""
+
+    id, label, icon = "produccion.cumplimiento", "Cumplimiento de pauta", "◷"
+    station = "produccion"
+
+    def draw(self, ui: UI, ctx: sdk.Context) -> None:
+        ui.label("Cumplimiento de pauta", "title")
+        ui.label(NOTA_CUMPLIMIENTO, "muted")
+        try:
+            filas = CU.calcular(ctx._host, solo_vigentes=False)
+        except Exception:  # noqa: BLE001 - nunca el texto técnico en pantalla
+            sdk.log.exception("Producción: no se pudo calcular el cumplimiento")
+            ui.label("No se pudo calcular el cumplimiento. Vuelve a intentarlo; si sigue igual, avisa a quien "
+                     "administra la plataforma.", "warn")
+            ui.button("Reintentar", "produccion.cumplimiento_filtro", {"vigentes": True})
+            return
+        ui.kv("Vigentes", sum(1 for r in filas if r["vigente"]))
+        ui.kv("Atrasados", sum(1 for r in filas if r["estado"] == "atrasado"))
+        ui.kv("Vencidos sin cumplir", sum(1 for r in filas if r["estado"] == "vencido"))
+        solo = ctx.state.get("produccion.cumplimiento.vigentes")
+        solo = True if solo is None else bool(solo)
+        with ui.row():
+            ui.button("Vigentes", "produccion.cumplimiento_filtro", {"vigentes": True}, size="sm", selected=solo)
+            ui.button("Todos", "produccion.cumplimiento_filtro", {"vigentes": False}, size="sm", selected=not solo)
+        mostrar = [r for r in filas if r["vigente"]] if solo else filas
+        if not mostrar:
+            ui.label("No hay pautas vigentes ahora mismo." if solo else "Aún no hay pautas registradas.", "muted")
+            return
+        rows = []
+        for r in mostrar:
+            cuna = f"{r['cuna']} · cuña compartida" if r["compartida"] else r["cuna"]
+            rows.append([r["cliente"], r["contrato"], cuna, r["franja"], r["contratado"], r["emitido"], r["faltan"],
+                         ESTADO_TEXTO.get(r["estado"], r["estado"])])
+        ui.table(["Cliente", "Contrato", "Cuña", "Franja", "Contratado", "Emitido", "Faltan", "Estado"], rows,
+                 narrow_hide=[1, 3])

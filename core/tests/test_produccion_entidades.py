@@ -131,7 +131,8 @@ def test_solo_produccion_escribe(host):
 
 DATOS = [n for p in ("cliente", "contrato", "compromiso") for n in (f"{p}.crear", f"{p}.editar", f"{p}.archivar", f"{p}.restaurar")]
 DATOS += ["produccion.campo", "produccion.guardar"]
-NORMAL = ["produccion.ver", "produccion.cerrar", "produccion.archivados", "produccion.pagina"]
+NORMAL = ["produccion.ver", "produccion.cerrar", "produccion.archivados", "produccion.pagina",
+          "produccion.cumplimiento_filtro"]
 
 
 def test_riesgo_de_comandos_produccion(host):
