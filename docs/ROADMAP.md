@@ -54,7 +54,7 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | A1 | A | Programación: detectar marcas intro/outro y loudness (en segundo plano tras el escaneo, #24) | 2 | hecho | S5 | Programación | @jonathanleongonzalez87 |
 | A2 | A | Programación: pisadores automáticos sobre la intro (#23) | 2 | pendiente | A1 | Programación | @jonathanleongonzalez87 |
 | A3a | A | Programación: base interna de derechos, núcleo sin pantallas (migración 21: productor fonográfico y notas de derechos en la Pieza, copia al historial al emitir, lectura de etiquetas al escanear y comandos de edición, también por lotes; ver docs/planes/A3.md) | 1 | hecho | S8 | Programación | @jonathanleongonzalez87 |
-| A3b | A | Programación: pantallas de derechos (panel «Derechos» con completitud, sección en Editar Metadatos y edición por lotes en la lista) | 1 | pendiente | A3a | Programación | @jonathanleongonzalez87 |
+| A3b | A | Programación: pantallas de derechos (panel «Derechos» con completitud, sección en Editar Metadatos y edición por lotes en la lista) | 1 | hecho | A3a | Programación | @jonathanleongonzalez87 |
 | A4a | A | Programación: dayparts, relojes, categorías y parrilla (migración 8, comandos validados, «¿qué reloj toca a tal hora?») con panel «Parrilla» | 2 | hecho | S8 | Programación | @jonathanleongonzalez87 |
 | A4c-1 | A | Programación: semana como plantilla con nombre y vigencia (migración 11) | 1 | hecho | A4a | Programación | @jonathanleongonzalez87 |
 | A4c-2 | A | Programación: franjas globales (Madrugada, Mañana, Tarde, Noche) con horario por día; reemplaza las 16 sin borrar (migración 12) | 2 | hecho | A4c-1 | Programación | @jonathanleongonzalez87 |

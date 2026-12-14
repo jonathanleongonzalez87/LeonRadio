@@ -512,14 +512,19 @@ def _guardar_sobrescribir(ctx, pieza, ruta: Path, ext: str, cambios: dict, car: 
 
 
 # -- búsqueda y selección (el panel dibuja desde el estado) ------------------------------------------------------------------
-def listar(host: sdk.Host, q: str, offset: int) -> tuple[list[dict], int]:
-    """Piezas activas cuyo título/artista/álbum contiene `q` (LIKE escapado). Incluye `path` solo para uso interno del panel: nunca va al cliente."""
+def _donde(q: str) -> tuple[str, tuple]:
     like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     donde = "status = 'active' AND path NOT LIKE 'demo://%'"
     params: tuple = ()
     if q:
         donde += " AND (title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\')"
         params = (like, like, like)
+    return donde, params
+
+
+def listar(host: sdk.Host, q: str, offset: int) -> tuple[list[dict], int]:
+    """Piezas activas cuyo título/artista/álbum contiene `q` (LIKE escapado). Incluye `path` solo para uso interno del panel: nunca va al cliente."""
+    donde, params = _donde(q)
     with host.db_lock:
         total = host.db.execute(f"SELECT COUNT(*) AS n FROM assets WHERE {donde}", params).fetchone()["n"]
         rows = host.db.execute(f"SELECT id, title, artist, album, path FROM assets WHERE {donde} ORDER BY title COLLATE NOCASE, id LIMIT ? OFFSET ?",
@@ -547,6 +552,21 @@ def elegir(ctx: sdk.Context, asset_id=None) -> dict:
     return {"asset_id": asset_id}
 
 
+def ids_resultado(ctx: sdk.Context, q=None) -> dict:
+    """Solo lectura: hasta `derechos.MAX_LOTE` ids de la búsqueda (para «marcar todo el resultado») y el total. Nunca rutas."""
+    if q is None:
+        q = ctx.state.get("programacion.meta_q") or ""
+    if not isinstance(q, str):
+        raise ValueError("La búsqueda debe ser texto")
+    donde, params = _donde(_limpiar(q)[:100])
+    host = ctx._host
+    with host.db_lock:
+        total = host.db.execute(f"SELECT COUNT(*) AS n FROM assets WHERE {donde}", params).fetchone()["n"]
+        rows = host.db.execute(f"SELECT id FROM assets WHERE {donde} ORDER BY title COLLATE NOCASE, id LIMIT ?",
+                               (*params, derechos.MAX_LOTE)).fetchall()
+    return {"ids": [r["id"] for r in rows], "total": int(total)}
+
+
 def leer_pieza(ctx: sdk.Context, asset_id=None) -> dict:
     """Etiquetas de una pieza por id (sin rutas)."""
     return leer(_ruta(ctx, _pieza(ctx._host, asset_id)))
@@ -556,4 +576,5 @@ def register(host: sdk.Host) -> None:
     host.register_command("meta.leer", leer_pieza)
     host.register_command("meta.buscar", buscar)
     host.register_command("meta.elegir", elegir)
+    host.register_command("meta.ids_resultado", ids_resultado)
     host.register_command("meta.guardar", guardar, risk="datos")
