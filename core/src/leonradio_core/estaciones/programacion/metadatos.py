@@ -24,6 +24,7 @@ from pathlib import Path
 
 from ... import library, sdk
 from ...library import CARPETA_RESPALDOS, sha256_of
+from . import derechos
 
 log = logging.getLogger("leonradio.metadatos")
 
@@ -436,6 +437,10 @@ def _guardar_copia(host, pieza, ruta: Path, ext: str, cambios: dict, car: dict, 
             with host.db_lock:
                 host.db.execute("UPDATE assets SET decade = ?, size_bytes = ?, mtime_ns = ? WHERE id = ?",
                                 (pieza["decade"], st.st_size, st.st_mtime_ns, nuevo))
+                host.db.execute(                                   # derechos (A3): la copia hereda lo cargado en la base; lo vacío no pisa
+                    "UPDATE assets SET " + ", ".join(f"{c} = COALESCE(NULLIF((SELECT {c} FROM assets WHERE id = ?), ''), {c})"
+                                                     for c in derechos.CAMPOS) + " WHERE id = ?",
+                    (*[pieza["id"]] * len(derechos.CAMPOS), nuevo))
                 host.db.commit()
         except (ValueError, OSError, sqlite3.Error):
             raise ValueError("La copia se creó pero no se pudo agregar a la biblioteca. Vuelve a escanearla.") from None

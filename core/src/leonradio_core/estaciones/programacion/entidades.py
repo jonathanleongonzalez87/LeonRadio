@@ -7,7 +7,8 @@ PIEZA = Entity(
     "pieza", "assets", owner="programacion", label="Pieza", about="Archivo de audio de la biblioteca",
     title="title", managed=False, active_sql="status = 'active'",
     fields=(Field("kind"), Field("title"), Field("artist"), Field("album"), Field("year", "int"), Field("decade"),
-            Field("isrc"), Field("duration_ms", "int"), Field("status"),
+            Field("isrc"), Field("label"), Field("composer"), Field("publisher"),
+            Field("rights_notes", max_len=2000), Field("duration_ms", "int"), Field("status"),
             Field("artista_id", "int", ref="artista"), Field("album_id", "int", ref="album"),
             Field("genero_id", "int", ref="genero")))
 

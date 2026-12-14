@@ -61,6 +61,69 @@ def _tags(path: Path) -> dict:
     return out
 
 
+ISRC_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{3}\d{7}$")       # formato oficial ISRC: país(2) + registrante(3) + año(2) + código(5)
+_CONTROLES = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def _texto(v) -> str | None:
+    v = v[:1000] if isinstance(v, (bytes, bytearray, str)) else str(v)[:1000]     # primero se corta: una etiqueta enorme no infla la memoria
+    s = _CONTROLES.sub("", v.decode("utf-8", "replace") if isinstance(v, (bytes, bytearray)) else v).strip()[:200]
+    return s or None
+
+
+def _primero_de(valores) -> str | None:
+    for v in valores or ():
+        t = _texto(v)
+        if t:
+            return t
+    return None
+
+
+def rights_from_tags(path: str | Path) -> dict:
+    """Derechos desde las etiquetas del archivo: {composer, isrc, label, publisher} (None = no viene). Nunca lanza.
+
+    Mapeo verificado con archivos generados con mutagen 2026-12-14 (prueba `test_derechos.py::test_rights_from_tags_*`):
+      ID3 (mp3/wav): TCOM -> composer, TSRC -> isrc, TPUB -> label (en la práctica guarda el SELLO, no la editorial),
+                     TXXX:LABEL -> label, TXXX:PUBLISHER -> publisher (editorial: no hay marco estándar).
+      Vorbis (flac/ogg/opus): composer, isrc, label/organization -> label, publisher -> publisher.
+      MP4 (m4a): ©wrt -> composer, freeform ISRC / LABEL / PUBLISHER (com.apple.iTunes u otro) -> isrc / label / publisher.
+    Recorta a 200 caracteres y quita controles. El ISRC se normaliza (mayúsculas, sin guiones) y solo se acepta si es válido.
+    """
+    out: dict = {"composer": None, "isrc": None, "label": None, "publisher": None}
+    try:
+        import mutagen
+        from mutagen.id3 import ID3
+        from mutagen.mp4 import MP4Tags
+
+        tags = getattr(mutagen.File(path), "tags", None)
+        if not tags:
+            return out
+        if isinstance(tags, ID3):
+            def txt(frame: str) -> str | None:
+                return _primero_de(t for f in tags.getall(frame) for t in f.text)
+
+            def txxx(desc: str) -> str | None:
+                return _primero_de(t for f in tags.getall("TXXX") if f.desc.upper() == desc for t in f.text)
+            out.update(composer=txt("TCOM"), isrc=txt("TSRC"), label=txt("TPUB") or txxx("LABEL"), publisher=txxx("PUBLISHER"))
+        elif isinstance(tags, MP4Tags):
+            def libre(nombre: str) -> str | None:
+                return _primero_de(v for k, vals in tags.items() if k.startswith("----:") and k.rsplit(":", 1)[-1].upper() == nombre
+                                   for v in vals)
+            out.update(composer=_primero_de(tags.get("\xa9wrt")), isrc=libre("ISRC"),
+                       label=libre("LABEL"), publisher=libre("PUBLISHER"))
+        else:
+            def vorbis(clave: str) -> str | None:
+                return _primero_de(tags.get(clave))
+            out.update(composer=vorbis("composer"), isrc=vorbis("isrc"),
+                       label=vorbis("label") or vorbis("organization"), publisher=vorbis("publisher"))
+        if out["isrc"]:
+            isrc = re.sub(r"[\s-]", "", out["isrc"]).upper()
+            out["isrc"] = isrc if ISRC_RE.match(isrc) else None
+    except Exception:
+        pass
+    return out
+
+
 def title_artist_from_name(stem: str) -> tuple[str, str | None]:
     """«Título - Artista» (convención de los archivos de Rockland)."""
     stem = re.sub(r"^Copia de\s+", "", stem)
@@ -111,6 +174,7 @@ def scan(conn: sqlite3.Connection, root: str | Path, *, lock=None, progress=None
             kind, decade = classify(p.relative_to(root).parts)
             digest = sha256_of(p)
             tags = _tags(p)
+            rights = rights_from_tags(p)
             name_title, name_artist = (title_artist_from_name(p.stem) if kind == "music"
                                        else (re.sub(r"^Copia de\s+", "", p.stem).strip(), None))
             title, artist = tags["title"] or name_title, tags["artist"] or name_artist
@@ -121,21 +185,26 @@ def scan(conn: sqlite3.Connection, root: str | Path, *, lock=None, progress=None
                                   duration_ms = ?, size_bytes = ?, mtime_ns = ?,
                                   artista_id = CASE WHEN ? THEN NULL ELSE artista_id END,
                                   album_id = CASE WHEN ? OR ? THEN NULL ELSE album_id END,
+                                  composer = COALESCE(NULLIF(composer, ''), ?), isrc = COALESCE(NULLIF(isrc, ''), ?),
+                                  label = COALESCE(NULLIF(label, ''), ?), publisher = COALESCE(NULLIF(publisher, ''), ?),
                                   status = CASE WHEN status = 'retired' THEN 'active' ELSE status END WHERE id = ?""",
                         (digest, kind, title, artist, tags["album"], decade, tags["duration_ms"],
                          st.st_size, st.st_mtime_ns, row["artist"] != artist,    # etiqueta nueva: el próximo sync la re-vincula
-                         row["artist"] != artist, row["album"] != tags["album"], row["id"]))
+                         row["artist"] != artist, row["album"] != tags["album"],
+                         rights["composer"], rights["isrc"], rights["label"], rights["publisher"], row["id"]))   # solo rellena vacíos
                     out["updated"] += 1
                 else:
                     original = conn.execute(
                         "SELECT id FROM assets WHERE sha256 = ? AND status = 'active'", (digest,)).fetchone()
                     conn.execute(
                         """INSERT INTO assets (path, sha256, kind, title, artist, album, decade,
-                                               duration_ms, status, duplicate_of, size_bytes, mtime_ns)
-                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                               duration_ms, status, duplicate_of, size_bytes, mtime_ns,
+                                               composer, isrc, label, publisher)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                         (key, digest, kind, title, artist, tags["album"], decade, tags["duration_ms"],
                          "duplicate" if original else "active", original["id"] if original else None,
-                         st.st_size, st.st_mtime_ns))
+                         st.st_size, st.st_mtime_ns,
+                         rights["composer"], rights["isrc"], rights["label"], rights["publisher"]))
                     out["duplicates"] += bool(original)
                     out["added"] += 1
         if i % 200 == 0:
@@ -175,16 +244,19 @@ def add_file(conn: sqlite3.Connection, path: str | Path, lock=None, kind: str = 
             return row["id"]
     digest = sha256_of(p)
     tags = _tags(p)
+    rights = rights_from_tags(p)
     name_title, name_artist = title_artist_from_name(p.stem)
     with lock or contextlib.nullcontext():
         row = conn.execute("SELECT id FROM assets WHERE sha256 = ? AND status = 'active'", (digest,)).fetchone()
         if row:
             return row["id"]
         cur = conn.execute(
-            """INSERT INTO assets (path, sha256, kind, title, artist, album, decade, duration_ms, status)
-               VALUES (?,?,?,?,?,?,?,?,?)""",
+            """INSERT INTO assets (path, sha256, kind, title, artist, album, decade, duration_ms, status,
+                                   composer, isrc, label, publisher)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (str(p), digest, kind, tags["title"] or name_title, tags["artist"] or name_artist, tags["album"],
-             None, tags["duration_ms"], "active"))
+             None, tags["duration_ms"], "active",
+             rights["composer"], rights["isrc"], rights["label"], rights["publisher"]))
         conn.commit()
         return int(cur.lastrowid)
 
@@ -202,6 +274,7 @@ def refresh_asset(conn: sqlite3.Connection, asset_id: int, lock=None) -> None:
     st = p.stat()
     digest = sha256_of(p)
     tags = _tags(p)
+    rights = rights_from_tags(p)
     name_title, name_artist = (title_artist_from_name(p.stem) if row["kind"] == "music"
                                else (re.sub(r"^Copia de\s+", "", p.stem).strip(), None))
     title, artist = tags["title"] or name_title, tags["artist"] or name_artist
@@ -209,9 +282,12 @@ def refresh_asset(conn: sqlite3.Connection, asset_id: int, lock=None) -> None:
         conn.execute(
             """UPDATE assets SET sha256 = ?, title = ?, artist = ?, album = ?, duration_ms = ?, size_bytes = ?, mtime_ns = ?,
                       artista_id = CASE WHEN ? THEN NULL ELSE artista_id END,
-                      album_id = CASE WHEN ? OR ? THEN NULL ELSE album_id END WHERE id = ?""",
+                      album_id = CASE WHEN ? OR ? THEN NULL ELSE album_id END,
+                      composer = COALESCE(NULLIF(composer, ''), ?), isrc = COALESCE(NULLIF(isrc, ''), ?),
+                      label = COALESCE(NULLIF(label, ''), ?), publisher = COALESCE(NULLIF(publisher, ''), ?) WHERE id = ?""",
             (digest, title, artist, tags["album"], tags["duration_ms"], st.st_size, st.st_mtime_ns,
-             row["artist"] != artist, row["artist"] != artist, row["album"] != tags["album"], asset_id))
+             row["artist"] != artist, row["artist"] != artist, row["album"] != tags["album"],
+             rights["composer"], rights["isrc"], rights["label"], rights["publisher"], asset_id))
         conn.commit()
 
 

@@ -8,7 +8,7 @@ from ..panel import make_panel
 
 def register(host: sdk.Host) -> None:
     from ...entities import register_crud     # import tardío: db importa este paquete (ver db.py) antes que entities
-    from . import (catalogo, entidades, formulas, generador, metadatos, panel_generador, panel_metadatos, panel_parrilla, parrilla,
+    from . import (catalogo, derechos, entidades, formulas, generador, metadatos, panel_generador, panel_metadatos, panel_parrilla, parrilla,
                    rankings)
 
     sdk.register_editor(make_panel("programacion"))
@@ -25,6 +25,7 @@ def register(host: sdk.Host) -> None:
     except Exception:  # noqa: BLE001 - sin vínculos el resto de la estación funciona; se reintenta con catalogo.sincronizar
         sdk.log.exception("no se pudo sincronizar el catálogo musical")
     metadatos.register(host)
+    derechos.register(host)
     sdk.register_editor(panel_metadatos.MetadatosPanel)
     generador.register(host)
     sdk.register_editor(panel_generador.GeneradorPanel)
