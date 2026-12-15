@@ -79,7 +79,8 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | B2a | B | Producción: asistente «Derechos musicales» (pasos con SAYCO y ACINPRO, estado, siguiente paso y recordatorio mensual; ver docs/planes/B2.md) | 2 | hecho | — | Producción | @contactocergroup-art |
 | B2b | B | Producción: reporte interno mensual de ejecución musical (Excel propio con resumen por obra y registro cronológico, con todos los campos conocidos) | 2 | hecho | A3a, B2a | Producción | @contactocergroup-art |
 | B2c | B | Producción: mapear el reporte interno a los formatos oficiales de ACINPRO (FO-R-02) y SAYCO (cuando se priorice y se tenga su formato) | 1 | pendiente | A3a, B2b | Producción | @contactocergroup-art |
-| B2d | B | Producción: reportes de pauta (contratado vs emitido) y de operación (#10) | 2 | pendiente | A6b | Producción | @contactocergroup-art |
+| B2d-1 | B | Producción: reporte de pauta exportable (contratado vs emitido, por cliente y por mes; .xlsx; ver docs/planes/B2d.md) | 2 | hecho | A6b | Producción | @contactocergroup-art |
+| B2d-2 | B | Producción: reporte de operación (auditoría de lo emitido en el mes; .xlsx; ver docs/planes/B2d.md) | 1 | pendiente | B2d-1 | Producción | @contactocergroup-art |
 | B3a | B | Dirección: identidad y línea artística del programa (concepto, público, tono, slogan, qué suena y qué se evita; ficha en el panel «Programas»; solo `programa`, sin tocar la parrilla) | 1 | pendiente | S10 | Dirección | @contactocergroup-art |
 | B3b | B | Dirección: catálogo de formatos editable (magazín, musical, noticias…); `programa.formato` pasa de texto libre a formato del catálogo, migrando los programas existentes | 1 | pendiente | B3a | Dirección | @contactocergroup-art |
 | B3c | B | Dirección: ficha de talento (Persona: rol, programas en los que participa, bio breve; datos personales mínimos) | 1 | pendiente | S10 | Dirección | @contactocergroup-art |
