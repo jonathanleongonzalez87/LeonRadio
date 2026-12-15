@@ -76,7 +76,7 @@ Dentro de cada tier pesan los **puntos** (1 = chica, 2 = mediana, 3 = grande).
 | B1c-1 | B | Producción: cotizaciones a clientes (entidades Cotización + ítems, migración m19, panel «Cotizaciones»; total con IVA editable por cotización, sin PDF) | 2 | verificado | A6a | Producción | @contactocergroup-art |
 | B1c-2 | B | Producción: convertir una cotización aceptada en contrato de A6a (acción explícita) | 1 | verificado | B1c-1 | Producción | @contactocergroup-art |
 | B1d | B | Producción: registro de facturas ya emitidas, ligado al contrato (sin emitir ni DIAN; lo emite el contable externo) | 2 | verificado | A6a | Producción | @contactocergroup-art |
-| B2a | B | Producción: asistente «Derechos musicales» (pasos con SAYCO y ACINPRO, estado, siguiente paso y recordatorio mensual; ver docs/planes/B2.md) | 2 | en curso | — | Producción | @contactocergroup-art |
+| B2a | B | Producción: asistente «Derechos musicales» (pasos con SAYCO y ACINPRO, estado, siguiente paso y recordatorio mensual; ver docs/planes/B2.md) | 2 | hecho | — | Producción | @contactocergroup-art |
 | B2b | B | Producción: reporte interno mensual de ejecución musical (Excel propio con resumen por obra y registro cronológico, con todos los campos conocidos) | 2 | pendiente | A3a, B2a | Producción | @contactocergroup-art |
 | B2c | B | Producción: mapear el reporte interno a los formatos oficiales de ACINPRO (FO-R-02) y SAYCO (cuando se priorice y se tenga su formato) | 1 | pendiente | A3a, B2b | Producción | @contactocergroup-art |
 | B2d | B | Producción: reportes de pauta (contratado vs emitido) y de operación (#10) | 2 | pendiente | A6b | Producción | @contactocergroup-art |

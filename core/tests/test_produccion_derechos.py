@@ -3,7 +3,7 @@
 import json
 import re
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -153,11 +153,48 @@ def test_cambiar_estado_registra_quien_y_cuando(host):
     assert luego["updated_by"] == "local" and luego["updated_at"] >= antes["updated_at"]
 
 
+# --- clave autogenerada, no editable ----------------------------------------------------------------------------------
+def test_clave_no_editable(host):
+    p = next(x for x in pasos(host) if x["clave"] == "general_ficha_legal")
+    with pytest.raises(ValueError, match="la clave no se puede cambiar"):
+        run(host, "tramite_derechos.editar", id=p["id"], clave="otra_clave")
+    assert host.entities.get("tramite_derechos", p["id"])["clave"] == "general_ficha_legal"
+
+
+def test_siembra_no_duplica_tras_editar_un_paso(host):
+    """Al no poder tocarse la clave, resembrar tras editar un paso nunca lo re-siembra ni rompe la recurrencia."""
+    p = next(x for x in pasos(host) if x["clave"] == "general_pago")
+    run(host, "tramite_derechos.editar", id=p["id"], estado="hecho", titulo="Pagar y guardar comprobante")
+    derechos.sembrar(host)
+    iguales = [x for x in pasos(host) if x["clave"] == "general_pago"]
+    assert len(iguales) == 1 and iguales[0]["estado"] == "hecho"       # no se duplicó ni se pisó lo editado
+
+
+def test_cumplimiento_se_rellena_al_pasar_a_hecho(host):
+    hoy = derechos.C.hoy(derechos.C.zona(host.config))
+    p = next(x for x in pasos(host) if x["clave"] == "general_catalogo")
+    assert p["fecha_cumplimiento"] is None
+    run(host, "tramite_derechos.editar", id=p["id"], estado="hecho")
+    r = host.entities.get("tramite_derechos", p["id"])
+    assert r["fecha_cumplimiento"] == hoy.isoformat()                 # se registró la fecha de cumplimiento sola
+    # si el usuario ya puso una, no se pisa
+    otro = next(x for x in pasos(host) if x["clave"] == "general_portales_usuario")
+    run(host, "tramite_derechos.editar", id=otro["id"], estado="hecho", fecha_cumplimiento="10/12/2026")
+    assert host.entities.get("tramite_derechos", otro["id"])["fecha_cumplimiento"] == "2026-12-10"
+
+
+def test_ultima_actualizacion_visible(host):
+    p = pasos(host)[0]
+    run(host, "tramite_derechos.editar", id=p["id"], estado="en_curso")
+    run(host, "produccion.der_ver", id=p["id"])
+    textos = _textos(host.draw_editor("produccion.derechos"))
+    assert any(t and t.startswith("Última actualización:") and "por local" in t for t in textos)
+
+
 # --- validaciones -----------------------------------------------------------------------------------------------------
 @pytest.mark.parametrize("override, mensaje", [
     ({"sociedad": ""}, "falta «sociedad»"),
     ({"sociedad": "OSA"}, "elige una sociedad de la lista"),
-    ({"clave": ""}, "falta «clave»"),
     ({"titulo": ""}, "falta «paso»"),
     ({"estado": "cancelado"}, "elige un estado de la lista"),
     ({"fecha_limite": "ayer"}, "«fecha límite» debe ser una fecha, por ejemplo 01/12/2026"),
@@ -188,10 +225,20 @@ def test_avance_excluye_no_aplica():
     assert derechos.avance([{"estado": "no_aplica"}]) == (0, 0)
 
 
-def test_paso_siguiente_es_el_primero_pendiente():
-    datos = [{"id": 1, "estado": "hecho"}, {"id": 2, "estado": "no_aplica"}, {"id": 3, "estado": "en_curso"},
-             {"id": 4, "estado": "pendiente"}]
-    assert derechos.paso_siguiente(datos)["id"] == 3                   # primer pendiente/en_curso por orden
+def test_avance_ignora_el_mensual():
+    """El paso mensual (y sus recurrencias) no cuenta: marcarlo «hecho» no infla ni baja el % de regularización."""
+    arranque = [{"clave": "general_pago", "estado": "hecho"}, {"clave": "general_catalogo", "estado": "pendiente"}]
+    mensual = [{"clave": derechos.CLAVE_MENSUAL, "estado": "hecho"},
+               {"clave": derechos.CLAVE_MENSUAL, "estado": "pendiente"}]
+    assert derechos.avance(arranque + mensual) == (1, 2)               # solo los 2 de arranque; el mensual queda fuera
+
+
+def test_paso_siguiente_prioriza_en_curso():
+    datos = [{"id": 1, "estado": "hecho"}, {"id": 2, "estado": "no_aplica"}, {"id": 3, "estado": "pendiente"},
+             {"id": 4, "estado": "en_curso"}]
+    assert derechos.paso_siguiente(datos)["id"] == 4                   # «en curso» antes que «pendiente», aunque su id sea mayor
+    datos2 = [{"id": 5, "estado": "pendiente"}, {"id": 6, "estado": "pendiente"}]
+    assert derechos.paso_siguiente(datos2)["id"] == 5                  # sin «en curso», el primero por id
     assert derechos.paso_siguiente([{"id": 1, "estado": "hecho"}]) is None
 
 
@@ -208,27 +255,61 @@ def test_vencidos_y_por_vencer():
 
 
 def test_resumen_en_el_panel(host):
-    for p in pasos(host)[:3]:
+    no_mensual = [p for p in pasos(host) if p["clave"] != derechos.CLAVE_MENSUAL]
+    assert len(no_mensual) == 10
+    for p in no_mensual[:3]:
         run(host, "tramite_derechos.editar", id=p["id"], estado="hecho")
-    p4 = pasos(host)[3]
-    run(host, "tramite_derechos.editar", id=p4["id"], estado="no_aplica")
+    run(host, "tramite_derechos.editar", id=no_mensual[3]["id"], estado="no_aplica")
     tree = host.draw_editor("produccion.derechos")
     prog = next(n for n in _walk(tree) if n["t"] == "progress")
-    assert prog["text"] == "30% · 3 de 10 pasos"                       # 11 - 1 no_aplica = 10 aplicables, 3 hechos
-    assert abs(prog["value"] - 0.3) < 1e-9
-    textos = _textos(tree)
-    assert any(t.startswith("Sigue: ") for t in textos)
+    # 10 de arranque - 1 no_aplica = 9 aplicables, 3 hechos; el mensual no entra
+    assert prog["text"] == "33% de la regularización · 3 de 9 pasos hechos · 1 no aplica"
+    assert abs(prog["value"] - 3 / 9) < 1e-9
+    assert "Paso siguiente" in _textos(tree)
 
 
 # --- recurrencia mensual ----------------------------------------------------------------------------------------------
 def test_recurrencia_crea_el_mes_siguiente(host):
     m = mensual(host)
-    run(host, "tramite_derechos.editar", id=m["id"], fecha_limite="2026-12-01", estado="hecho")
+    run(host, "tramite_derechos.editar", id=m["id"], fecha_limite="2099-01-15", estado="hecho")   # futuro: no depende del reloj
     mensuales = pasos(host, where={"clave": derechos.CLAVE_MENSUAL})
     assert len(mensuales) == 2
     nuevo = next(p for p in mensuales if p["id"] != m["id"])
-    assert nuevo["fecha_limite"] == "2027-01-01" and nuevo["estado"] == "pendiente"
+    assert nuevo["fecha_limite"] == "2099-02-01" and nuevo["estado"] == "pendiente"
     assert nuevo["titulo"] == m["titulo"] and nuevo["sociedad"] == m["sociedad"]
+
+
+def test_recurrencia_no_nace_vencida(host):
+    """Con fecha límite ya pasada, el del mes siguiente se ancla a hoy, no al pasado: nunca nace vencido."""
+    m = mensual(host)
+    run(host, "tramite_derechos.editar", id=m["id"], fecha_limite="2000-01-01", estado="hecho")
+    nuevo = next(p for p in pasos(host, where={"clave": derechos.CLAVE_MENSUAL}) if p["id"] != m["id"])
+    hoy = derechos.C.hoy(derechos.C.zona(host.config))
+    assert nuevo["fecha_limite"] > hoy.isoformat()                    # primero del mes siguiente a hoy, no 2000-02-01
+
+
+def test_recurrencia_es_transaccional(host, monkeypatch):
+    """Si la creación del mes siguiente falla, el «hecho» también se revierte: nada de «hecho» sin recordatorio."""
+    m = mensual(host)
+    real_create = host.entities.writer
+
+    class Explota:
+        def __init__(self, w):
+            self._w = w
+
+        def update(self, *a, **k):
+            return self._w.update(*a, **k)
+
+        def create(self, *a, **k):
+            raise sqlite3.OperationalError("boom")
+
+    monkeypatch.setattr(host.entities, "writer", lambda station: Explota(real_create(station)))
+    with pytest.raises(ValueError):
+        run(host, "tramite_derechos.editar", id=m["id"], fecha_limite="2099-01-15", estado="hecho")
+    monkeypatch.undo()
+    recargado = host.entities.get("tramite_derechos", m["id"])
+    assert recargado["estado"] == "pendiente"                         # el update se revirtió con el fallo de la creación
+    assert len(pasos(host, where={"clave": derechos.CLAVE_MENSUAL})) == 1
 
 
 def test_recurrencia_idempotente(host):
@@ -287,25 +368,37 @@ def test_panel_estado_vencido_derivado(host):
     p = pasos(host)[0]
     run(host, "tramite_derechos.editar", id=p["id"], fecha_limite="2000-01-01")   # pendiente con límite pasado
     table = next(n for n in _walk(host.draw_editor("produccion.derechos")) if n["t"] == "table")
-    fila = next(r for r in table["rows"] if r[0] == p["titulo"])
+    fila = next(r for r in table["rows"] if r[0] == f"{p['sociedad']} · {p['titulo']}")   # la celda antepone la sociedad
     assert fila[2] == "Vencido"
+
+
+def test_panel_estado_por_vencer_en_tabla(host):
+    p = pasos(host)[0]
+    hoy = derechos.C.hoy(derechos.C.zona(host.config))
+    limite = (hoy + timedelta(days=3)).isoformat()
+    run(host, "tramite_derechos.editar", id=p["id"], fecha_limite=limite)          # dentro de la ventana de 7 días
+    table = next(n for n in _walk(host.draw_editor("produccion.derechos")) if n["t"] == "table")
+    fila = next(r for r in table["rows"] if r[0] == f"{p['sociedad']} · {p['titulo']}")
+    assert fila[2] == "Por vencer"
 
 
 def test_panel_formulario_crear_campo_a_campo(host):
     run(host, "produccion.der_ver")                                   # nuevo paso: borrador
     form = next(n for n in _walk(host.draw_editor("produccion.derechos")) if n["t"] == "form"
                 and n["command"] == "produccion.der_campo")
-    assert [f["label"] for f in form["fields"]] == ["Sociedad", "Clave", "Paso", "Estado", "Fecha límite",
+    assert [f["label"] for f in form["fields"]] == ["Sociedad", "Paso", "Estado", "Fecha límite",
                                                     "Fecha de cumplimiento", "Responsable", "Evidencia", "Nota"]
+    assert "Clave" not in [f["label"] for f in form["fields"]]         # la clave no la escribe el usuario
     soc = next(f for f in form["fields"] if f["key"] == "sociedad")
     assert soc["kind"] == "select" and soc["options"] == ["(elige una sociedad)", "General", "ACINPRO", "SAYCO"]
-    for k, v in (("sociedad", "ACINPRO"), ("clave", "acinpro_extra"), ("titulo", "Pedir tarifas"),
+    for k, v in (("sociedad", "ACINPRO"), ("titulo", "Pedir tarifas"),
                  ("estado", "En curso"), ("fecha_limite", "20/12/2026")):
         run(host, "produccion.der_campo", **{k: v})
     nuevo = run(host, "produccion.der_guardar")
     r = host.entities.get("tramite_derechos", nuevo)
-    assert (r["sociedad"], r["clave"], r["titulo"], r["estado"], r["fecha_limite"]) == (
-        "ACINPRO", "acinpro_extra", "Pedir tarifas", "en_curso", "2026-12-20")
+    assert (r["sociedad"], r["titulo"], r["estado"], r["fecha_limite"]) == (
+        "ACINPRO", "Pedir tarifas", "en_curso", "2026-12-20")
+    assert r["clave"].startswith("paso_") and r["clave"] != derechos.CLAVE_MENSUAL   # autogenerada, única por timestamp
     assert host.state["produccion.der_listo"] == "Paso creado."
 
 
