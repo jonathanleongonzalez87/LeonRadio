@@ -7,7 +7,7 @@ from ..panel import make_panel
 
 
 def register(host: sdk.Host) -> None:
-    from . import comercial, cotizaciones, cumplimiento, entidades, facturas, inventario, paneles   # import tardío: db importa este paquete antes que entities (como Programación)
+    from . import comercial, cotizaciones, cumplimiento, derechos, entidades, facturas, inventario, paneles   # import tardío: db importa este paquete antes que entities (como Programación)
 
     sdk.register_editor(make_panel("produccion"))
     for entity in entidades.ALL:
@@ -24,3 +24,5 @@ def register(host: sdk.Host) -> None:
     sdk.register_editor(cotizaciones.CotizacionesPanel)
     facturas.register(host)                        # B1d: facturas ya emitidas, ligadas a un contrato (al final)
     sdk.register_editor(facturas.FacturasPanel)
+    derechos.register(host)                        # B2a: asistente «Derechos musicales» (al final; siembra los pasos)
+    sdk.register_editor(derechos.DerechosPanel)
