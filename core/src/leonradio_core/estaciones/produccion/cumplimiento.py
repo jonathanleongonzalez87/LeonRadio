@@ -64,22 +64,18 @@ def calcular(host, ahora: datetime | None = None, solo_vigentes: bool = True) ->
     return salida
 
 
-def _computar(host, ahora: datetime, solo_vigentes: bool) -> list[dict]:
-    reg = host.entities
-    tz = C.zona(host.config)
-    coms = C.todas(reg, "compromiso")                       # no archivados, todas las páginas
-    if not coms:
-        return []
-    contratos = {c["id"]: c for c in C.todas(reg, "contrato", include_archived=True)}
-    clientes = {c["id"]: c for c in C.todas(reg, "cliente", include_archived=True)}
+def emitido_en_rango(host, coms: list[dict], lo: str, hi: str, tz) -> dict[int, int]:
+    """Emisiones `completed` atribuidas a cada compromiso de `coms`, consultando el `playlog` acotado a [lo, hi).
 
-    # ventanas y franjas parseadas una vez
-    for c in coms:
-        c["_ws"], c["_we"] = _utc(c["window_start"]), _utc(c["window_end"])
-        c["_emitido"] = 0
-    lo = min(c["window_start"] for c in coms)
-    hi = max(c["window_end"] for c in coms)
-    por_id = {c["id"]: c for c in coms}
+    Es la atribución de A6b, extraída para que la use tanto `_computar` (con el rango de toda la vigencia) como B2d
+    (con el rango de un mes). `lo`/`hi` son marcas de tiempo del `playlog` que solo **acotan la consulta** (rendimiento);
+    la pertenencia real la decide la ventana y la franja de cada compromiso. La emisión etiquetada (`commitment_id`)
+    cuenta solo para ese compromiso; la no etiquetada, para cada compromiso de esa cuña cuya vigencia y franja la
+    contienen. Devuelve `{compromiso_id: conteo}` (0 para los que no suman en el rango). `tz`: zona de la emisora."""
+    conteo = {c["id"]: 0 for c in coms}
+    if not coms:
+        return conteo
+    ventanas = {c["id"]: (_utc(c["window_start"]), _utc(c["window_end"])) for c in coms}
     por_cuna: dict[int, list[dict]] = {}
     for c in coms:
         if c["asset_id"] is not None:
@@ -100,8 +96,8 @@ def _computar(host, ahora: datetime, solo_vigentes: bool) -> list[dict]:
     for r in filas:
         cid = r["commitment_id"]
         if cid is not None:                                 # A7: la emisión etiquetada cuenta solo para ese compromiso
-            if cid in por_id:
-                por_id[cid]["_emitido"] += 1
+            if cid in conteo:
+                conteo[cid] += 1
             continue
         candidatos = por_cuna.get(r["asset_id"])
         if not candidatos:
@@ -109,8 +105,35 @@ def _computar(host, ahora: datetime, solo_vigentes: bool) -> list[dict]:
         sa = _utc(r["started_at"])
         t = (sa.astimezone(tz) if tz else sa.astimezone()).time()
         for c in candidatos:                                # sin etiqueta: cuenta para cada compromiso vigente de esa cuña
-            if c["_ws"] <= sa < c["_we"] and _franja_ok(c["daypart_start"], c["daypart_end"], t):
-                c["_emitido"] += 1
+            ws, we = ventanas[c["id"]]
+            if ws <= sa < we and _franja_ok(c["daypart_start"], c["daypart_end"], t):
+                conteo[c["id"]] += 1
+    return conteo
+
+
+def _computar(host, ahora: datetime, solo_vigentes: bool) -> list[dict]:
+    reg = host.entities
+    tz = C.zona(host.config)
+    coms = C.todas(reg, "compromiso")                       # no archivados, todas las páginas
+    if not coms:
+        return []
+    contratos = {c["id"]: c for c in C.todas(reg, "contrato", include_archived=True)}
+    clientes = {c["id"]: c for c in C.todas(reg, "cliente", include_archived=True)}
+
+    # ventanas y franjas parseadas una vez
+    for c in coms:
+        c["_ws"], c["_we"] = _utc(c["window_start"]), _utc(c["window_end"])
+    lo = min(c["window_start"] for c in coms)
+    hi = max(c["window_end"] for c in coms)
+    por_cuna: dict[int, list[dict]] = {}
+    for c in coms:
+        if c["asset_id"] is not None:
+            por_cuna.setdefault(c["asset_id"], []).append(c)
+
+    # «emitido» sobre toda la vigencia: el mismo helper que usa B2d, aquí con el rango [min ventana, max ventana].
+    emitido = emitido_en_rango(host, coms, lo, hi, tz)
+    for c in coms:
+        c["_emitido"] = emitido[c["id"]]
 
     # «cuña compartida»: dos compromisos con la misma cuña y vigencias que se cruzan (ambigüedad hasta A7)
     compartida = set()
@@ -120,7 +143,7 @@ def _computar(host, ahora: datetime, solo_vigentes: bool) -> list[dict]:
                 if a["_ws"] < b["_we"] and b["_ws"] < a["_we"]:
                     compartida.add(a["id"]); compartida.add(b["id"])
 
-    titulos = _titulos(host, cunas)
+    titulos = _titulos(host, sorted(por_cuna))
     salida = []
     for c in coms:
         contratado = c["plays_required"]
