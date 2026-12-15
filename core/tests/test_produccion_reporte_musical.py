@@ -13,6 +13,7 @@ import pytest
 
 from leonradio_core import estaciones, sdk
 from leonradio_core.estaciones.produccion import reporte_musical as RM
+from leonradio_core.estaciones.programacion import derechos as D
 
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 
@@ -137,6 +138,25 @@ def test_primer_valor_no_vacio_no_cuenta_como_faltante(host):
     assert d["vacios"]["productor"] == 0                            # sonó con sello alguna vez: no falta
 
 
+def test_corregir_metadatos_no_cambia_lo_ya_emitido_solo_lo_futuro(host):
+    """I2: «Editar Metadatos» (A3) escribe en `assets`; el reporte lee la copia que `record_play` dejó en `playlog` al
+    emitir. Corregir una pieza NO cambia las emisiones ya registradas del mes; solo las próximas copian el dato nuevo."""
+    h, _lib = host
+    a = pieza(h, "Sin sello", artist="Artista")                    # la pieza no trae sello
+    sonar(h, a, "2026-08-10T15:00:00.000000Z")                     # suena sin sello -> copia vacía en el historial
+    assert RM.datos(h, "2026-08")["vacios"]["productor"] == 1
+
+    D.guardar(ctx(h), a, {"label": "Sello Tardío"})                # corrección en «Editar Metadatos» (UPDATE assets)
+    reabierto = RM.datos(h, "2026-08")
+    assert reabierto["vacios"]["productor"] == 1                    # la emisión ya registrada no cambió
+    assert reabierto["obras"][0]["productor"] == ""
+
+    sonar(h, a, "2026-08-20T15:00:00.000000Z")                     # una emisión NUEVA sí copia el sello corregido
+    final = RM.datos(h, "2026-08")
+    assert final["obras"][0]["productor"] == "Sello Tardío"
+    assert final["vacios"]["productor"] == 0
+
+
 # ---- 4. el .xlsx abre, tiene dos hojas y las columnas del §5 --------------------------------------------------------------
 def test_xlsx_dos_hojas_columnas_y_celdas(host):
     h, _lib = host
@@ -170,23 +190,39 @@ def ctx(host):
     return sdk.Context(host, "produccion", frozenset(sdk.PERMISSIONS))
 
 
-def test_exportar_escribe_en_carpeta_permitida(host):
-    h, lib = host
+def test_exportar_traduce_etiqueta_a_ruta_y_escribe(host):
+    h, lib = host                                        # «Biblioteca» es la única carpeta permitida del fixture
     a = pieza(h, "Tema", artist="Artista")
     sonar(h, a, "2026-06-10T15:00:00.000000Z")
-    destino = lib / "reportes"
-    res = RM.exportar(ctx(h), "2026-06", str(destino))
-    ruta = destino / "reporte-musical-2026-06.xlsx"
+    res = RM.exportar(ctx(h), "2026-06", "Biblioteca")   # etiqueta visible, no una ruta
+    ruta = lib / "reporte-musical-2026-06.xlsx"
     assert res["ruta"] == str(ruta) and res["sonadas"] == 1 and res["obras"] == 1
     assert ruta.exists()
     assert leer_hoja(ruta.read_bytes(), "xl/worksheets/sheet1.xml")[0] == RM.RESUMEN_COLUMNS
 
 
-def test_exportar_fuera_de_carpetas_permitidas_falla(host, tmp_path):
+def test_exportar_etiqueta_invalida_falla_sin_comando_de_terminal(host, tmp_path):
     h, _lib = host
     sonar(h, pieza(h, "T"), "2026-06-10T15:00:00.000000Z")
-    with pytest.raises(ValueError):
-        RM.exportar(ctx(h), "2026-06", str(tmp_path / "fuera"))
+    for carpeta in ("Escritorio", str(tmp_path / "fuera")):   # ni una etiqueta ausente ni una ruta cruda valen
+        with pytest.raises(ValueError) as e:
+            RM.exportar(ctx(h), "2026-06", carpeta)
+        msg = str(e.value)
+        assert "leonradio" not in msg.lower() and "--agregar" not in msg   # nunca un comando de terminal
+
+
+def test_exportar_sin_carpetas_permitidas_avisa_sin_comando(host, tmp_path):
+    h, _lib = host
+    h.library_dir = None                                 # sin Biblioteca ni Música/Descargas/Escritorio: cero carpetas
+    h.home = tmp_path / "vacio"
+    h.home.mkdir()
+    h.extra_roots = []
+    sonar(h, pieza(h, "T"), "2026-06-10T15:00:00.000000Z")
+    assert h.places() == []
+    with pytest.raises(ValueError) as e:
+        RM.exportar(ctx(h), "2026-06", "Descargas")
+    msg = str(e.value)
+    assert "administra la plataforma" in msg and "leonradio" not in msg.lower()
 
 
 def test_mes_invalido_avisa(host):
@@ -216,5 +252,5 @@ def test_panel_no_escribe_ni_muestra_duenio(host):
     assert "Error en el editor" not in texto
     assert "Jonathan" not in texto
     nodos = list(_walk(tree))
-    assert any(n["t"] == "kv" and n["key"] == "Veces que sonó música" for n in nodos)
+    assert any(n["t"] == "kv" and n["key"] == "Sonadas" for n in nodos)
     assert any(n["t"] == "button" and n.get("command") == "produccion.rep_exportar" for n in nodos)

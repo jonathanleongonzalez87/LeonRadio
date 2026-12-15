@@ -37,8 +37,82 @@ VACIOS = (("interprete", "Intérprete"), ("productor", "Productor fonográfico")
 _MES = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
 MSG_MES = "Escribe el mes como AAAA-MM (por ejemplo 2026-01)."
 # Caracteres de control que XML 1.0 no admite ni siquiera escapados (los datos ya vienen limpios de A3, pero el historial
-# puede traer filas viejas): se quitan solo al exportar, la base no cambia.
-_XML_INVALIDO = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+# puede traer filas viejas): se quitan solo al exportar, la base no cambia. ￾ y ￿ tampoco son válidos en XML 1.0
+# (una etiqueta de audio con ellos generaba un .xlsx que Excel marca como dañado).
+_XML_INVALIDO = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
+
+MESES = ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
+         "noviembre", "diciembre")
+# Etiqueta corta de cada campo para la columna «Faltan» de la tabla (las largas no caben).
+CORTO = {"interprete": "Intérprete", "productor": "Productor", "compositor": "Compositor", "editorial": "Editorial",
+         "isrc": "ISRC", "album": "Álbum"}
+SIN_CARPETAS = "No hay carpetas disponibles para guardar. Pide a quien administra la plataforma que agregue una."
+SIN_ETIQUETA = "Elige una carpeta de la lista de «Guardar en»."
+GENERICO = ("No se pudo exportar el reporte. Vuelve a intentarlo; si sigue igual, avisa a quien administra la "
+            "plataforma.")
+
+
+class _Aviso(ValueError):
+    """Mensaje pensado para el usuario (se muestra tal cual). Los demás `ValueError` (p. ej. una marca de tiempo inválida
+    en una fila vieja del historial) van al mensaje genérico, para no filtrar texto técnico al panel."""
+
+
+def _tz(config):
+    return C.zona(config) or timezone(timedelta(hours=-5))
+
+
+def _mes_valido(s) -> bool:
+    m = _MES.match(s) if isinstance(s, str) else None
+    return bool(m) and 2000 <= int(m[1]) <= 2100
+
+
+def _mes_nombre(periodo: str, config) -> str:
+    """«AAAA-MM» → «noviembre de 2026» (y «(en curso)» si es el mes de la emisora ahora)."""
+    y, mm = int(periodo[:4]), int(periodo[5:7])
+    nombre = f"{MESES[mm - 1]} de {y}"
+    ahora = datetime.now(_tz(config))
+    return nombre + (" (en curso)" if (y, mm) == (ahora.year, ahora.month) else "")
+
+
+def _mes_menos(y: int, mm: int, n: int) -> tuple[int, int]:
+    total = (y * 12 + (mm - 1)) - n
+    return total // 12, total % 12 + 1
+
+
+def _meses_recientes(config) -> list[dict]:
+    """Los últimos 12 meses (el actual primero) como opciones del select."""
+    ahora = datetime.now(_tz(config))
+    out = []
+    for n in range(12):
+        y, mm = _mes_menos(ahora.year, ahora.month, n)
+        periodo = f"{y:04d}-{mm:02d}"
+        out.append({"value": periodo, "label": _mes_nombre(periodo, config)})
+    return out
+
+
+def _mes_default(config) -> str:
+    """El mes pasado (el reporte es de un mes cerrado; el actual está incompleto)."""
+    ahora = datetime.now(_tz(config))
+    y, mm = _mes_menos(ahora.year, ahora.month, 1)
+    return f"{y:04d}-{mm:02d}"
+
+
+def _mes_efectivo(config, raw) -> str:
+    return raw if _mes_valido(raw) else _mes_default(config)
+
+
+def _carpeta_efectiva(places: list, raw) -> str:
+    labels = [lab for lab, _ in places]
+    if raw in labels:
+        return raw
+    if "Descargas" in labels:
+        return "Descargas"
+    return labels[0] if labels else ""
+
+
+def _faltan(g: dict) -> str:
+    """Campos vacíos de una obra, en texto corto para la columna «Faltan» (p. ej. «Productor, ISRC»)."""
+    return ", ".join(CORTO[clave] for clave, _ in VACIOS if not g[clave])
 
 
 # -- rango del mes en hora de la emisora -------------------------------------------------------------------------------
@@ -228,51 +302,60 @@ def _filas_resumen(obras: list[dict]) -> list[list]:
 
 
 def exportar(ctx: sdk.Context, mes: str | None, carpeta: str) -> dict:
-    """Genera el `.xlsx` del mes en `carpeta` (validada contra las carpetas permitidas). Devuelve {ruta, periodo, sonadas, obras}."""
+    """Genera el `.xlsx` del mes en la carpeta elegida. `carpeta` es la ETIQUETA de una carpeta permitida (Música,
+    Descargas, Escritorio o una agregada), que se traduce a su ruta real antes de validar. Devuelve {ruta, periodo, sonadas, obras}."""
+    places = ctx._host.places()
+    if not places:
+        raise _Aviso(SIN_CARPETAS)
+    etiqueta = carpeta.strip() if isinstance(carpeta, str) else ""
+    ruta = next((p for label, p in places if label == etiqueta), None)
+    if ruta is None:
+        raise _Aviso(SIN_ETIQUETA)
     d = datos(ctx._host, mes)
     data = construir_xlsx(_filas_resumen(d["obras"]), d["crono"])
-    carpeta = (carpeta or "").strip()
-    if not carpeta:
-        raise ValueError("Escribe la carpeta donde guardar el reporte.")
-    p = ctx.safe_path(carpeta, create_ok=True)            # fuera de las carpetas permitidas → ValueError sin la ruta
-    if p.exists() and not p.is_dir():
-        raise ValueError("La carpeta de destino no es una carpeta.")
-    p.mkdir(parents=True, exist_ok=True)
+    p = ctx.safe_path(str(ruta), "dir")                   # defensa: la carpeta debe caer dentro de las permitidas
     dest = p / f"reporte-musical-{d['periodo']}.xlsx"     # nombre fijo y validado; sin texto del usuario en el nombre
     dest.write_bytes(data)
     return {"ruta": str(dest), "periodo": d["periodo"], "sonadas": d["sonadas"], "obras": len(d["obras"])}
 
 
 # -- comandos ----------------------------------------------------------------------------------------------------------
-def _aviso(ctx, aviso: str | None = None, listo: str | None = None) -> None:
+def _aviso(ctx, aviso: str | None = None, listo: str | None = None, periodo: str | None = None) -> None:
+    """Guarda el aviso o el «listo» del export, atado al mes al que se refiere (`periodo`): el panel solo lo muestra
+    mientras ese mes sigue elegido, así un mensaje viejo no reaparece al volver al panel con otro mes."""
     ctx.set_state("produccion.rep_aviso", aviso)
     ctx.set_state("produccion.rep_listo", listo)
+    ctx.set_state("produccion.rep_msg_mes", periodo)
 
 
 def register(host: sdk.Host) -> None:
     def campo(ctx, **valores) -> None:
-        """Recuerda el mes y la carpeta escritos (el panel redibuja la vista previa del mes)."""
+        """Recuerda el mes y la carpeta elegidos (el panel redibuja la vista previa del mes)."""
         if "mes" in valores:
-            ctx.set_state("produccion.rep_mes", (valores["mes"] or "").strip())
+            mes = valores["mes"]
+            ctx.set_state("produccion.rep_mes", mes.strip() if isinstance(mes, str) else "")
         if "carpeta" in valores:
-            ctx.set_state("produccion.rep_carpeta", valores["carpeta"] or "")
+            car = valores["carpeta"]
+            ctx.set_state("produccion.rep_carpeta", car if isinstance(car, str) else "")
         _aviso(ctx)
 
     def exportar_cmd(ctx) -> dict | None:
-        mes = ctx.state.get("produccion.rep_mes") or None
-        carpeta = ctx.state.get("produccion.rep_carpeta") or ""
+        cfg = ctx._host.config
+        mes = _mes_efectivo(cfg, ctx.state.get("produccion.rep_mes"))
+        carpeta = _carpeta_efectiva(ctx._host.places(), ctx.state.get("produccion.rep_carpeta"))
         try:
             res = exportar(ctx, mes, carpeta)
-        except ValueError as exc:
-            _aviso(ctx, aviso=f"No se exportó: {exc}")
-            raise
+        except _Aviso as exc:                              # mensaje pensado para el usuario
+            _aviso(ctx, aviso=str(exc), periodo=mes)
+            raise ValueError(str(exc)) from None
         except Exception:  # noqa: BLE001 - nunca el texto técnico en pantalla
             sdk.log.exception("Producción: no se pudo exportar el reporte musical")
-            _aviso(ctx, aviso="No se pudo exportar el reporte. Vuelve a intentarlo; si sigue igual, avisa a quien "
-                              "administra la plataforma.")
-            raise ValueError("No se pudo exportar el reporte.") from None
-        _aviso(ctx, listo=f"Reporte de {res['periodo']} guardado: {res['obras']} obras, {res['sonadas']} "
-                          f"emisiones.\n{res['ruta']}")
+            _aviso(ctx, aviso=GENERICO, periodo=mes)
+            raise ValueError(GENERICO) from None
+        nombre = _mes_nombre(res["periodo"], cfg)
+        _aviso(ctx, periodo=res["periodo"], listo=(
+            f"Listo: reporte de {nombre} guardado. Es el reporte interno, no el formato oficial.\n"
+            f"Archivo: {res['ruta']} ({res['obras']} obras, {res['sonadas']} sonadas)"))
         return res
 
     host.register_command("produccion.rep_campo", campo, risk="normal")
@@ -286,19 +369,26 @@ class ReporteMusicalPanel(sdk.Editor):
 
     def draw(self, ui: UI, ctx: sdk.Context) -> None:
         ui.label("Reporte musical del mes", "title")
-        ui.label("La música que sonó en un mes, lista para reportar a las sociedades: un Excel con el resumen por obra "
-                 "y el registro cronológico. Antes de exportar verás cuántas obras tienen campos sin completar.", "muted")
+        ui.label("Resumen mensual de la música que sonó, para tu control interno: un Excel con una hoja por obra y otra "
+                 "cronológica. No es el formato oficial de ACINPRO ni de SAYCO; sirve de base para llenarlos. Antes de "
+                 "exportar verás qué datos faltan.", "muted")
+        cfg = ctx._host.config
         st = ctx.state
-        mes_texto = st.get("produccion.rep_mes") or ""
-        carpeta = st.get("produccion.rep_carpeta") or ""
-        ui.form("produccion.rep_campo", [
-            {"key": "mes", "label": "Mes", "kind": "text", "value": mes_texto,
-             "placeholder": "AAAA-MM (vacío = mes actual)"},
-            {"key": "carpeta", "label": "Carpeta de destino", "kind": "text", "value": carpeta,
-             "placeholder": "Música, Descargas, Escritorio o una carpeta permitida"},
-        ])
+        places = ctx._host.places()
+        mes_val = _mes_efectivo(cfg, st.get("produccion.rep_mes"))
+        meses = _meses_recientes(cfg)
+        if mes_val not in [o["value"] for o in meses]:                 # un mes elegido fuera de los últimos 12: se sigue viendo
+            meses.insert(0, {"value": mes_val, "label": _mes_nombre(mes_val, cfg)})
+        fields = [{"key": "mes", "label": "Mes", "kind": "select", "value": mes_val, "options": meses}]
+        if places:
+            fields.append({"key": "carpeta", "label": "Guardar en", "kind": "select",
+                           "value": _carpeta_efectiva(places, st.get("produccion.rep_carpeta")),
+                           "options": [lab for lab, _ in places]})
+        ui.form("produccion.rep_campo", fields)
+        if not places:
+            ui.label(SIN_CARPETAS, "warn")
         try:
-            d = datos(ctx._host, mes_texto or None)
+            d = datos(ctx._host, mes_val)
         except ValueError as exc:
             ui.label(str(exc), "warn")
             return
@@ -307,36 +397,42 @@ class ReporteMusicalPanel(sdk.Editor):
             ui.label("No se pudo leer el historial del mes. Vuelve a intentarlo; si sigue igual, avisa a quien "
                      "administra la plataforma.", "warn")
             return
-        if st.get("produccion.rep_aviso"):
-            ui.label(st["produccion.rep_aviso"], "warn")
-        if st.get("produccion.rep_listo"):
-            ui.label(st["produccion.rep_listo"], "ok")
         ui.separator()
-        self._resumen(ui, d)
+        self._resumen(ui, d, _mes_nombre(mes_val, cfg), bool(places), st if st.get("produccion.rep_msg_mes") == mes_val else {})
 
-    def _resumen(self, ui: UI, d: dict) -> None:
+    def _resumen(self, ui: UI, d: dict, nombre: str, hay_carpetas: bool, msg: dict) -> None:
         obras = d["obras"]
-        ui.kv("Mes", d["periodo"])
+        ui.kv("Mes", nombre)
         ui.kv("Obras distintas", len(obras))
-        ui.kv("Veces que sonó música", d["sonadas"])
+        ui.kv("Sonadas", d["sonadas"])
+        ui.label("Sonada: cada vez que una canción terminó de sonar al aire.", "muted")
         if not obras:
-            ui.label("No hay música registrada en ese mes. Elige otro mes o revisa el historial.", "muted")
+            ui.label(f"No hay música registrada en {nombre}. Elige otro mes. Solo cuenta la música que ya sonó al aire.",
+                     "muted")
             return
         self._completitud(ui, d["vacios"], len(obras))
-        filas = [[g["tema"] or "—", g["interprete"] or "—", g["productor"] or "—", g["isrc"] or "—", g["sonadas"]]
-                 for g in obras[:20]]
-        ui.table(["Tema", "Intérprete", "Productor fonográfico", "ISRC", "Sonadas"], filas, narrow_hide=[2, 3])
+        filas = sorted(                                                # las incompletas primero (orden estable: mantiene sonadas desc)
+            [[g["tema"] or "—", g["interprete"] or "—", g["productor"] or "—", g["isrc"] or "—", _faltan(g), g["sonadas"]]
+             for g in obras[:20]], key=lambda f: 0 if f[4] else 1)
+        ui.table(["Tema", "Intérprete", "Productor fonográfico", "ISRC", "Faltan", "Sonadas"], filas, narrow_hide=[2, 3])
         if len(obras) > 20:
             ui.label(f"Se muestran las 20 más sonadas de {len(obras)}; el Excel las trae todas.", "muted")
-        with ui.row():
-            ui.button("Exportar a Excel", "produccion.rep_exportar")
+        for linea in (msg.get("produccion.rep_aviso") or "").split("\n"):   # éxito/error justo encima del botón
+            if linea:
+                ui.label(linea, "warn")
+        for linea in (msg.get("produccion.rep_listo") or "").split("\n"):
+            if linea:
+                ui.label(linea, "ok")
+        if hay_carpetas:
+            with ui.row():
+                ui.button("Exportar a Excel", "produccion.rep_exportar")
 
     def _completitud(self, ui: UI, vacios: dict, total: int) -> None:
         faltos = [(etiqueta, vacios[clave]) for clave, etiqueta in VACIOS if vacios[clave]]
         if not faltos:
             ui.label(f"Las {total} obras tienen todos los campos completos.", "ok")
             return
-        ui.label("Antes de exportar, revisa los campos sin completar:", "warn")
-        for etiqueta, n in faltos:
-            ui.label(f"{n} de {total} obras sin {etiqueta.lower()}", "muted")
-        ui.label("Puedes completarlos en «Editar Metadatos»; el Excel igual se genera con lo que haya.", "muted")
+        ui.label("Faltan datos en algunas obras. Puedes exportar igual; el Excel saldrá con esas celdas en blanco.", "warn")
+        ui.table(["Campo", "Obras sin dato"], [[etiqueta, str(n)] for etiqueta, n in faltos])
+        ui.label("Para completarlos, abre Programación › «Editar Metadatos» y corrige cada pieza.", "muted")
+        ui.label("Lo que corrijas se verá en las próximas emisiones; este mes ya sonó con los datos de entonces.", "muted")
