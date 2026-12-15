@@ -13,22 +13,30 @@ prorrateo mensual. El mes es el de la hora de la emisora (`America/Bogota`): una
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from . import comercial as C
 from . import cumplimiento as CU
 from . import reporte_musical as RM
 from . import xlsx
+from .paneles import NOTA_CUMPLIMIENTO       # A6b: qué cuenta el cálculo (una sola redacción para el panel y el reporte)
 from ... import sdk
 from ...uischema import UI
 
-# Columnas de cada hoja (plan §2).
+# Columnas de cada hoja (plan §2). El acumulado y el estado son «a hoy» (toda la vigencia), no al cierre del mes.
 PAUTA_COLUMNS = ["Cliente", "Contrato", "Cuña", "Franja", "Vigencia", "Contratado", "Emitido en el mes",
-                 "Emitido acumulado", "Faltan", "% cumplimiento", "Estado"]
+                 "Emitido acumulado (hasta hoy)", "Faltan", "% cumplimiento", "Estado (hoy)"]
 EMISIONES_COLUMNS = ["Fecha", "Hora", "Cliente", "Contrato", "Cuña", "Franja contratada", "Estado de emisión"]
 
 ESTADO_TEXTO = {"por empezar": "Por empezar", "en curso": "En curso", "atrasado": "Atrasado",
                 "cumplido": "Cumplido", "vencido": "Vencido"}
 # El historial guarda el estado de cada emisión; se muestra en términos del usuario (plan: «Estado de emisión»).
 EMISION_TEXTO = {"completed": "Emitida", "skipped": "Saltada", "interrupted": "Interrumpida", "failed": "Fallida"}
+
+GENERICO = ("No se pudo exportar el reporte de pauta. Vuelve a intentarlo; si sigue igual, avisa a quien "
+            "administra la plataforma.")
+NOTA_COMPARTIDA = ("Cuña compartida: emisiones sin etiquetar pueden contarse en más de un cliente "
+                   "(se resuelve al etiquetar).")
 
 
 def _vigencia(com: dict, tz) -> str:
@@ -107,25 +115,49 @@ def datos(host, mes: str | None = None) -> dict:
         pautas.append({"_cid": c["id"], "cliente": r["cliente"], "contrato": r["contrato"], "cuna": r["cuna"],
                        "franja": r["franja"], "vigencia": _vigencia(c, tz), "contratado": contratado,
                        "emitido_mes": emitido_mes.get(c["id"], 0), "emitido_acum": acum, "faltan": r["faltan"],
-                       "pct": round(100 * acum / contratado) if contratado else 0, "estado": r["estado"]})
+                       "pct": round(100 * acum / contratado) if contratado else 0, "estado": r["estado"],
+                       "compartida": r["compartida"]})
     pautas.sort(key=lambda p: (p["cliente"].lower(), p["contrato"], p["_cid"]))
 
     emisiones = _emisiones_mes(host, coms_mes, ini, fin, tz, info)
     totales = {"pautas": len(pautas), "contratado": sum(p["contratado"] for p in pautas),
                "emitido_mes": sum(p["emitido_mes"] for p in pautas),
-               "emitido_acum": sum(p["emitido_acum"] for p in pautas)}
-    return {"periodo": periodo, "pautas": pautas, "emisiones": emisiones, "totales": totales}
+               "emitido_acum": sum(p["emitido_acum"] for p in pautas), "registradas": len(emisiones)}
+    return {"periodo": periodo, "pautas": pautas, "emisiones": emisiones, "totales": totales,
+            "hay_compromisos": bool(coms)}
+
+
+def _cuna_txt(p: dict) -> str:
+    return f"{p['cuna']} · cuña compartida" if p["compartida"] else p["cuna"]
 
 
 def _filas_pauta(pautas: list[dict]) -> list[list]:
-    return [[p["cliente"], p["contrato"], p["cuna"], p["franja"], p["vigencia"], p["contratado"], p["emitido_mes"],
-             p["emitido_acum"], p["faltan"], f"{p['pct']}%", ESTADO_TEXTO.get(p["estado"], p["estado"])]
+    # «% cumplimiento» va como entero (número), no «NN%»: así Excel ordena y filtra bien la columna.
+    return [[p["cliente"], p["contrato"], _cuna_txt(p), p["franja"], p["vigencia"], p["contratado"], p["emitido_mes"],
+             p["emitido_acum"], p["faltan"], p["pct"], ESTADO_TEXTO.get(p["estado"], p["estado"])]
             for p in pautas]
 
 
 def construir_xlsx(d: dict) -> bytes:
-    return xlsx.build([xlsx.Sheet("Pauta por cliente", PAUTA_COLUMNS, _filas_pauta(d["pautas"])),
+    filas = _filas_pauta(d["pautas"])
+    if any(p["compartida"] for p in d["pautas"]):       # nota al pie de la hoja cuando hay cuñas compartidas
+        filas += [[], [NOTA_COMPARTIDA]]
+    return xlsx.build([xlsx.Sheet("Pauta por cliente", PAUTA_COLUMNS, filas),
                        xlsx.Sheet("Emisiones del mes", EMISIONES_COLUMNS, d["emisiones"])])
+
+
+def _plural(n: int, sing: str, plur: str) -> str:
+    return sing if n == 1 else plur
+
+
+def _conteo_exito(res: dict) -> str:
+    """«12 pautas, 340 emitidas; el Excel lista además 8 saltadas o fallidas» (omite el resto si todo lo registrado salió)."""
+    pautas, emitidas = res["pautas"], res["emitido_mes"]
+    nc = res["registradas"] - emitidas
+    txt = f"{pautas} {_plural(pautas, 'pauta', 'pautas')}, {emitidas} {_plural(emitidas, 'emitida', 'emitidas')}"
+    if nc:
+        txt += f"; el Excel lista además {nc} {_plural(nc, 'saltada o fallida', 'saltadas o fallidas')}"
+    return txt
 
 
 def exportar(ctx: sdk.Context, mes: str | None, carpeta: str) -> dict:
@@ -141,10 +173,15 @@ def exportar(ctx: sdk.Context, mes: str | None, carpeta: str) -> dict:
     d = datos(ctx._host, mes)
     data = construir_xlsx(d)
     p = ctx.safe_path(str(ruta), "dir")                 # defensa: la carpeta debe caer dentro de las permitidas
-    dest = p / f"pauta-{d['periodo']}.xlsx"             # nombre fijo y validado; sin texto del usuario en el nombre
-    dest.write_bytes(data)
+    nombre = f"pauta-{d['periodo']}.xlsx"               # nombre fijo y validado; sin texto del usuario en el nombre
+    dest = p / nombre
+    try:
+        dest.write_bytes(data)
+    except PermissionError:                             # típico: el archivo del mes abierto en Excel
+        raise RM._Aviso(f"No se pudo guardar {nombre}. Si lo tienes abierto en Excel, ciérralo y vuelve a pulsar "
+                        "«Exportar a Excel».") from None
     return {"ruta": str(dest), "periodo": d["periodo"], "pautas": d["totales"]["pautas"],
-            "emitido_mes": d["totales"]["emitido_mes"]}
+            "emitido_mes": d["totales"]["emitido_mes"], "registradas": d["totales"]["registradas"]}
 
 
 # -- comandos ----------------------------------------------------------------------------------------------------------
@@ -172,17 +209,22 @@ def register(host: sdk.Host) -> None:
         carpeta = RM._carpeta_efectiva(ctx._host.places(), ctx.state.get("produccion.rpauta_carpeta"))
         try:
             res = exportar(ctx, mes, carpeta)
-        except RM._Aviso as exc:                        # mensaje pensado para el usuario
+        except RM._Aviso as exc:                        # mensaje pensado para el usuario (sin carpeta, etiqueta, archivo abierto)
             _aviso(ctx, aviso=str(exc), periodo=mes)
             raise ValueError(str(exc)) from None
         except Exception:  # noqa: BLE001 - nunca el texto técnico en pantalla
             sdk.log.exception("Producción: no se pudo exportar el reporte de pauta")
-            _aviso(ctx, aviso=RM.GENERICO, periodo=mes)
-            raise ValueError(RM.GENERICO) from None
+            _aviso(ctx, aviso=GENERICO, periodo=mes)
+            raise ValueError(GENERICO) from None
         nombre = RM._mes_nombre(res["periodo"], cfg)
-        _aviso(ctx, periodo=res["periodo"], listo=(
-            f"Listo: reporte de pauta de {nombre} guardado.\n"
-            f"Archivo: {res['ruta']} ({res['pautas']} pautas, {res['emitido_mes']} emitidas en el mes)"))
+        hoy = datetime.now(RM._tz(cfg)).strftime("%d/%m/%Y")
+        lineas = [f"Listo: reporte de pauta de {nombre} guardado.",
+                  f"Archivo: {res['ruta']} ({_conteo_exito(res)})",
+                  f"Los acumulados y el estado están calculados al {hoy}.",
+                  "Si ya había un reporte de ese mes, se reemplazó."]
+        if nombre.endswith("(en curso)"):
+            lineas.append("El mes aún no termina: el reporte queda incompleto.")
+        _aviso(ctx, periodo=res["periodo"], listo="\n".join(lineas))
         return res
 
     host.register_command("produccion.rpauta_campo", campo, risk="normal")
@@ -196,9 +238,12 @@ class ReportePautaPanel(sdk.Editor):
 
     def draw(self, ui: UI, ctx: sdk.Context) -> None:
         ui.label("Reporte de pauta del mes", "title")
-        ui.label("Constancia por cliente de lo contratado vs lo que salió al aire en el mes: un Excel con una hoja por "
-                 "pauta y otra con cada emisión. El «emitido en el mes» cuenta solo lo del mes elegido; el «acumulado» y "
-                 "el estado son de toda la vigencia.", "muted")
+        ui.label("Excel del mes para guardar o entregar: la pauta de cada cliente (lo contratado frente a lo que salió "
+                 "al aire) y el detalle de cada emisión. Para ver cómo va la pauta hoy, en pantalla, abre «Cumplimiento "
+                 "de pauta»; este reporte es el archivo de un mes cerrado.", "muted")
+        ui.label("La hoja «Emisiones del mes» lista todo lo registrado, también lo saltado, interrumpido o fallido; la "
+                 "columna «Estado de emisión» lo indica. En «Emitido en el mes» solo cuentan las emitidas.", "muted")
+        ui.label(NOTA_CUMPLIMIENTO, "muted")
         cfg = ctx._host.config
         st = ctx.state
         places = ctx._host.places()
@@ -223,6 +268,7 @@ class ReportePautaPanel(sdk.Editor):
             sdk.log.exception("Producción: no se pudo leer el reporte de pauta")
             ui.label("No se pudo leer la pauta del mes. Vuelve a intentarlo; si sigue igual, avisa a quien administra "
                      "la plataforma.", "warn")
+            ui.button("Reintentar", "produccion.rpauta_campo", {})
             return
         ui.separator()
         self._resumen(ui, d, RM._mes_nombre(mes_val, cfg), bool(places),
@@ -232,17 +278,32 @@ class ReportePautaPanel(sdk.Editor):
         pautas = d["pautas"]
         t = d["totales"]
         ui.kv("Mes", nombre)
-        ui.kv("Pautas vigentes en el mes", t["pautas"])
+        ui.kv("Pautas con vigencia en el mes", t["pautas"])
         ui.kv("Emitidas en el mes", t["emitido_mes"])
         if not pautas:
-            ui.label(f"No hay pautas vigentes en {nombre}. Elige otro mes.", "muted")
+            if d["hay_compromisos"]:
+                ui.label(f"No hay pautas con vigencia en {nombre}. Elige otro mes.", "muted")
+            else:
+                ui.label("Aún no hay pautas registradas. Crea la primera en «Comercial» › pestaña «Pauta» y "
+                         "vuelve aquí.", "muted")
             return
-        filas = [[p["cliente"], p["contrato"], p["cuna"], p["emitido_mes"], p["emitido_acum"], p["contratado"],
-                  f"{p['pct']}%", ESTADO_TEXTO.get(p["estado"], p["estado"])] for p in pautas[:20]]
-        ui.table(["Cliente", "Contrato", "Cuña", "Emitido mes", "Emitido acum.", "Contratado", "% cumpl.", "Estado"],
-                 filas, narrow_hide=[1, 2, 4])
+        reg, emi = t["registradas"], t["emitido_mes"]
+        ui.kv("Registradas en el mes", f"{reg} ({emi} emitidas, {reg - emi} no completadas)")
+        ui.kv("Atrasadas", sum(1 for p in pautas if p["estado"] == "atrasado"))
+        ui.kv("Vencidas sin cumplir", sum(1 for p in pautas if p["estado"] == "vencido"))
+        if emi == 0:
+            ui.label(f"Ninguna cuña salió al aire en {nombre}. Puedes exportar igual.", "muted")
+        orden = sorted(pautas, key=lambda p: (p["estado"] != "atrasado", p["estado"] != "vencido"))   # atrasadas primero
+        filas = [[p["cliente"], p["contrato"], _cuna_txt(p), p["contratado"], p["emitido_mes"], p["emitido_acum"],
+                  p["faltan"], f"{p['pct']}%", ESTADO_TEXTO.get(p["estado"], p["estado"])] for p in orden[:20]]
+        ui.table(["Cliente", "Contrato", "Cuña", "Contratado", "Emitido mes", "Emitido acum.", "Faltan", "% cumpl.",
+                  "Estado"], filas, narrow_hide=[1, 2])
         if len(pautas) > 20:
             ui.label(f"Se muestran las primeras 20 de {len(pautas)}; el Excel las trae todas.", "muted")
+        if any(p["compartida"] for p in pautas):
+            ui.label(NOTA_COMPARTIDA, "muted")
+        ui.label("Atrasado: va por debajo de lo esperado a hoy. Vencido: terminó la vigencia sin llegar a lo "
+                 "contratado.", "muted")
         for linea in (msg.get("produccion.rpauta_aviso") or "").split("\n"):   # éxito/error justo encima del botón
             if linea:
                 ui.label(linea, "warn")

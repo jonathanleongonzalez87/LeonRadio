@@ -205,7 +205,9 @@ def test_xlsx_dos_hojas_columnas_y_texto_no_formula(host):
     emis = leer_hoja(data, "xl/worksheets/sheet2.xml")
     assert pauta[0] == RP.PAUTA_COLUMNS and emis[0] == RP.EMISIONES_COLUMNS
     assert pauta[1][:3] == ["Cliente Excel", "RRC-XL", "=SUMA(1)"]
-    assert pauta[1][5] == "3" and pauta[1][6] == "1" and pauta[1][9] == "33%"
+    # «% cumplimiento» va como número entero (33), no «33%»: así Excel ordena bien la columna.
+    assert pauta[1][5] == "3" and pauta[1][6] == "1" and pauta[1][9] == "33"
+    assert b'<c r="J2"><v>33</v></c>' in z.read("xl/worksheets/sheet1.xml")
     assert b"<f>" not in z.read("xl/worksheets/sheet1.xml")
     assert b'<is><t xml:space="preserve">=SUMA(1)' in z.read("xl/worksheets/sheet1.xml")
 
@@ -293,3 +295,70 @@ def test_panel_no_escribe_ni_muestra_duenio(host):
     nodos = list(_walk(tree))
     assert any(n["t"] == "kv" and n["key"] == "Emitidas en el mes" for n in nodos)
     assert any(n["t"] == "button" and n.get("command") == "produccion.rpauta_exportar" for n in nodos)
+
+
+# --- 9. cuña compartida: se marca en el reporte y lleva nota ---------------------------------------------------------
+def test_cuna_compartida_se_marca_en_xlsx_y_nota(host):
+    """Dos compromisos con la misma cuña y vigencias que se cruzan: ambos quedan marcados «· cuña compartida»."""
+    h, _lib = host
+    cli = run(h, "cliente.crear", nombre="Cliente Compartido")
+    c1 = run(h, "contrato.crear", codigo="RRC-C1", cliente_id=cli, tipo="pauta", desde="2026-12-01", hasta="2026-12-31")
+    c2 = run(h, "contrato.crear", codigo="RRC-C2", cliente_id=cli, tipo="pauta", desde="2026-12-01", hasta="2026-12-31")
+    aid = cuna(h, "Compartida")
+    run(h, "compromiso.crear", contrato_id=c1, asset_id=aid, cantidad=5, desde="2026-12-01", hasta="2026-12-31")
+    run(h, "compromiso.crear", contrato_id=c2, asset_id=aid, cantidad=5, desde="2026-12-01", hasta="2026-12-31")
+    d = RP.datos(h, "2026-12")
+    assert all(p["compartida"] for p in d["pautas"]) and len(d["pautas"]) == 2
+
+    pauta = leer_hoja(RP.construir_xlsx(d), "xl/worksheets/sheet1.xml")
+    assert all("· cuña compartida" in fila[2] for fila in (pauta[1], pauta[2]))    # columna «Cuña» de ambas filas
+    assert any("se resuelve al etiquetar" in c for fila in pauta for c in fila)    # la nota al pie de la hoja
+
+
+# --- 10. desglose registradas vs emitidas y suma de la hoja 2 == emitido_mes -----------------------------------------
+def test_registradas_vs_emitidas_y_hoja2_cuadra(host):
+    h, _lib = host
+    cli = run(h, "cliente.crear", nombre="Cliente Desglose")
+    con = run(h, "contrato.crear", codigo="RRC-DG", cliente_id=cli, tipo="pauta", desde="2026-12-01", hasta="2026-12-31")
+    aid = cuna(h, "Desglose")
+    pid = run(h, "compromiso.crear", contrato_id=con, asset_id=aid, cantidad=10, desde="2026-12-01", hasta="2026-12-31")
+    for day in ("05", "06", "07"):                        # 3 emitidas
+        log(h, f"2026-12-{day}T15:00:00Z", asset_id=aid)
+    log(h, "2026-12-08T15:00:00Z", asset_id=aid, status="skipped")        # 2 no completadas
+    log(h, "2026-12-09T15:00:00Z", asset_id=aid, status="failed")
+
+    d = RP.datos(h, "2026-12")
+    assert d["totales"]["emitido_mes"] == 3 and d["totales"]["registradas"] == 5
+
+    # seguridad (MENOR): la suma de filas «Emitida» de la hoja 2 == «emitido en el mes» de la hoja 1.
+    emis = leer_hoja(RP.construir_xlsx(d), "xl/worksheets/sheet2.xml")
+    completadas = sum(1 for fila in emis[1:] if fila and fila[-1] == "Emitida")
+    assert completadas == d["totales"]["emitido_mes"] == pauta_de(d, "RRC-DG")["emitido_mes"] == 3
+    assert pid  # la pauta existe
+
+
+# --- 11. los dos estados vacíos distintos ----------------------------------------------------------------------------
+def test_dos_estados_vacios(host):
+    h, _lib = host
+    assert RP.datos(h, "2026-12")["hay_compromisos"] is False       # sin ningún compromiso en la base
+    cli = run(h, "cliente.crear", nombre="Cliente Nov2")
+    con = run(h, "contrato.crear", codigo="RRC-N2", cliente_id=cli, tipo="pauta", desde="2026-11-01", hasta="2026-11-30")
+    run(h, "compromiso.crear", contrato_id=con, asset_id=cuna(h, "SoloNov2"), cantidad=5, desde="2026-11-01", hasta="2026-11-30")
+    d = RP.datos(h, "2026-12")
+    assert d["pautas"] == [] and d["hay_compromisos"] is True        # hay pautas, pero no en diciembre
+
+
+# --- 12. error al guardar con el Excel abierto (PermissionError) -----------------------------------------------------
+def test_permiso_denegado_mensaje_accionable(host, monkeypatch):
+    h, _lib = host
+    cli = run(h, "cliente.crear", nombre="Cliente Perm")
+    con = run(h, "contrato.crear", codigo="RRC-PM", cliente_id=cli, tipo="pauta", desde="2026-06-01", hasta="2026-06-30")
+    run(h, "compromiso.crear", contrato_id=con, asset_id=cuna(h, "PermCuña"), cantidad=2, desde="2026-06-01", hasta="2026-06-30")
+
+    def boom(self, _data):
+        raise PermissionError("abierto en Excel")
+    monkeypatch.setattr("pathlib.Path.write_bytes", boom)
+    with pytest.raises(RM._Aviso) as e:
+        RP.exportar(ctx(h), "2026-06", "Biblioteca")
+    msg = str(e.value)
+    assert "pauta-2026-06.xlsx" in msg and "ciérralo" in msg and "leonradio" not in msg.lower()

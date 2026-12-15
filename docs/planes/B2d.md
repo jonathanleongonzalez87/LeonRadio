@@ -119,3 +119,9 @@ Este plan detalla **B2d-1 a nivel de implementación** (el ciclo a hacer ahora) 
 - Heredada de B2b, aplica también aquí: si el panel pasa a vista siempre-activa, cachear `datos()` por huella `(MAX(playlog.id), mes)`.
 - Heredada de B2b: `write_bytes` reemplaza en silencio un reporte del mismo mes (nombre determinístico); si molesta, avisar o versionar.
 - Migrar `reporte_musical.construir_xlsx` (B2b) al `xlsx.py` genérico para no tener dos builders OOXML.
+
+### Deuda abierta en la ronda de correcciones de B2d-1 (2026-12-15)
+- **[por confirmar dueño]** El acumulado y el estado se calculan «a hoy» (toda la vigencia, vía `cumplimiento.calcular`), no «al cierre del mes». Para esta ronda se arregló solo el **texto** (encabezados «Emitido acumulado (hasta hoy)» / «Estado (hoy)» y la línea «…calculados al dd/mm/aaaa» en el éxito). Si el dueño quiere que una constancia de un mes pasado sea estable, hay que calcular acumulado/estado con `ahora = fin del mes` (parametrizar `calcular`/`emitido_en_rango`), no solo cambiar el texto.
+- **[por confirmar dueño]** Si este Excel se entrega al cliente como constancia, ¿la hoja «Emisiones del mes» debería listar solo «Emitida» y dejar saltadas/interrumpidas/fallidas para la auditoría de operación (B2d-2)? En esta ronda se mantienen las 4 clases (decisión tomada), con avisos claros de que «Emitido en el mes» solo cuenta emitidas.
+- Tercera hoja «Cómo leerlo» (leyenda de estados + fecha de generación), en vez de la nota al pie de la hoja 1 y las notas en el panel.
+- Unificar la atribución de emisiones (`emitido_en_rango` / `_emisiones_mes` de B2d + el conteo de A6b) en un solo generador a futuro; `xlsx.py` sin tope de tamaño del libro.
