@@ -84,4 +84,17 @@ FACTURA = Entity(
             Field("estado_pago", choices=("pendiente", "pagada")),  # default «pendiente» en el CRUD y en la tabla
             Field("notas", max_len=2000)))
 
-ALL = (CLIENTE, CONTRATO, COMPROMISO, EQUIPO, MANTENIMIENTO, COTIZACION, COTIZACION_ITEM, FACTURA)
+TRAMITE_DERECHOS = Entity(
+    "tramite_derechos", "tramite_derechos", owner="produccion", label="Trámite de derechos",
+    about="Paso de la regularización de derechos musicales (SAYCO, ACINPRO) con su estado y responsable", title="titulo",
+    fields=(Field("sociedad", required=True, choices=("SAYCO", "ACINPRO", "General")),
+            Field("clave", required=True, max_len=60),      # clave corta del paso; no única (el paso mensual se repite)
+            Field("titulo", required=True, max_len=400),    # qué hay que hacer en el paso
+            Field("estado", choices=("pendiente", "en_curso", "hecho", "no_aplica")),  # default «pendiente» en el CRUD y la tabla
+            Field("fecha_limite", "date"),                  # opcional; deriva «vencido» / «por vencer»
+            Field("fecha_cumplimiento", "date"),            # opcional
+            Field("responsable", max_len=200),              # área o rol; sin datos personales sensibles
+            Field("nota", max_len=2000),                    # contacto que escriba el usuario; sin claves ni enlaces fijos
+            Field("evidencia", max_len=400)))               # número de radicado, factura o enlace
+
+ALL = (CLIENTE, CONTRATO, COMPROMISO, EQUIPO, MANTENIMIENTO, COTIZACION, COTIZACION_ITEM, FACTURA, TRAMITE_DERECHOS)

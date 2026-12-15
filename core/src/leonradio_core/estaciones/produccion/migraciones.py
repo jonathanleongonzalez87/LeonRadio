@@ -97,3 +97,19 @@ def m20_facturas(conn: sqlite3.Connection) -> None:
         notas TEXT, {std})""")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_factura_contrato ON factura(contrato_id, fecha_emision)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_factura_estado ON factura(estado_pago)")
+
+
+def m22_derechos_tramite(conn: sqlite3.Connection) -> None:
+    """Trámite de derechos musicales (B2a): pasos de la regularización. Solo agrega: ninguna tabla existente se toca."""
+    std = """archived INTEGER NOT NULL DEFAULT 0 CHECK (archived IN (0,1)),
+        created_at TEXT NOT NULL, updated_at TEXT NOT NULL, created_by TEXT NOT NULL, updated_by TEXT NOT NULL"""
+    conn.execute(f"""CREATE TABLE IF NOT EXISTS tramite_derechos (id INTEGER PRIMARY KEY,
+        sociedad TEXT NOT NULL CHECK (sociedad IN ('SAYCO','ACINPRO','General')),
+        clave TEXT NOT NULL, titulo TEXT NOT NULL,
+        estado TEXT NOT NULL DEFAULT 'pendiente'
+            CHECK (estado IN ('pendiente','en_curso','hecho','no_aplica')),
+        fecha_limite TEXT, fecha_cumplimiento TEXT,
+        responsable TEXT, nota TEXT, evidencia TEXT, {std})""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_tramite_derechos_sociedad ON tramite_derechos(sociedad)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_tramite_derechos_estado ON tramite_derechos(estado)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_tramite_derechos_clave ON tramite_derechos(clave)")
