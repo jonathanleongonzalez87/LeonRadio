@@ -1,6 +1,6 @@
 # Estado de LeonRadio
 
-_Actualizado: 15 dic 2026, 14:45 · lo genera `node scripts/avance.mjs` desde [ROADMAP.md](ROADMAP.md)_
+_Actualizado: 16 dic 2026, 14:38 · lo genera `node scripts/avance.mjs` desde [ROADMAP.md](ROADMAP.md)_
 
 ## Avance global: 58% · Tier C · Alfa
 

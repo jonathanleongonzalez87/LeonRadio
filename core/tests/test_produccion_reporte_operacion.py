@@ -98,6 +98,39 @@ def test_totales_reconcilian_con_consulta_directa(host):
     assert RO._horas(d["ms_aire"]) == "0:06:50"      # 410 s = 6 min 50 s
 
 
+def test_estado_emitida_misma_palabra_que_pauta(host):
+    h, _lib = host
+    log(h, "2026-03-02T15:00:00Z", kind="spot", played_ms=30000)         # completada
+    log(h, "2026-03-03T15:00:00Z", kind="spot", status="skipped")        # saltada
+    d = RO.datos(h, "2026-03")
+    # lo que salió completo es «Emitida» (como en reporte_pauta), nunca «Completada»
+    assert RO.ESTADO_TEXTO["completed"] == "Emitida"
+    estados = {ev[6] for ev in d["eventos"]}                             # columna «Estado» del cronológico
+    assert "Emitida" in estados and "Completada" not in estados
+
+
+def test_agregados_coincide_con_datos_y_con_el_detalle(host):
+    """El panel usa `agregados` (COUNT/GROUP BY); el export usa `datos` (agregados + detalle). Deben reconciliar."""
+    h, _lib = host
+    log(h, "2026-04-02T15:00:00Z", kind="music", played_ms=180000)
+    log(h, "2026-04-03T15:00:00Z", kind="spot", status="skipped")
+    log(h, "2026-04-04T15:00:00Z", kind="jingle", status="interrupted", played_ms=5000)
+    ag, d = RO.agregados(h, "2026-04"), RO.datos(h, "2026-04")
+    for k in ("total", "por_estado", "pct", "por_tipo", "ms_aire"):
+        assert ag[k] == d[k]
+    assert len(d["eventos"]) == ag["total"] == 3        # una fila de detalle por emisión agregada
+
+
+def test_pct_nunca_100_si_algo_no_emitido(host):
+    h, _lib = host
+    for i in range(199):                                # 199 emitidas (15:00:00 → 15:03:18 Bogotá, todas de agosto)
+        log(h, f"2026-08-01T15:{i // 60:02d}:{i % 60:02d}Z", kind="music", played_ms=1000)
+    log(h, "2026-08-10T15:00:00Z", kind="music", status="failed")        # 1 sin emitir
+    d = RO.datos(h, "2026-08")
+    assert d["total"] == 200 and d["por_estado"]["completed"] == 199
+    assert d["pct"] == 99        # 199/200 = 99.5 → trunca a 99; nunca 100 con algo sin emitir
+
+
 # --- 2. borde de mes en hora de Bogotá --------------------------------------------------------------------------------
 def test_borde_de_mes_bogota(host):
     h, _lib = host
@@ -145,8 +178,8 @@ def test_xlsx_dos_hojas_columnas_y_texto_no_formula(host):
     resumen = leer_hoja(data, "xl/worksheets/sheet1.xml")
     crono = leer_hoja(data, "xl/worksheets/sheet2.xml")
     assert resumen[0] == RO.RESUMEN_COLUMNS and crono[0] == RO.CRONO_COLUMNS
-    assert ["Total de eventos", "2"] in resumen
-    assert ["Completada", "2"] in resumen and ["Eventos completados (%)", "100"] in resumen
+    assert ["Total de emisiones", "2"] in resumen
+    assert ["Emitida", "2"] in resumen and ["Porcentaje emitido (%)", "100"] in resumen
     # el título con «=» va como texto, nunca como fórmula
     assert b"<f>" not in z.read("xl/worksheets/sheet2.xml")
     assert any(fila[3] == "=SUMA(1)" for fila in crono[1:])
@@ -158,8 +191,8 @@ def test_resumen_horas_al_aire_y_por_tipo_en_la_hoja(host):
     log(h, "2026-05-11T15:00:00Z", kind="music", played_ms=1800000)          # media hora
     log(h, "2026-05-12T15:00:00Z", kind="spot", status="failed")             # no suma horas
     resumen = leer_hoja(RO.construir_xlsx(RO.datos(h, "2026-05")), "xl/worksheets/sheet1.xml")
-    assert ["Horas al aire (completadas)", "1:30:00"] in resumen
-    assert ["Música", "2"] in resumen and ["Cuña", "1"] in resumen
+    assert ["Horas al aire (emitidas, h:mm:ss)", "1:30:00"] in resumen
+    assert ["Música", "2"] in resumen and ["Cuñas", "1"] in resumen       # resumen por tipo: plural (como la Botonera)
 
 
 # --- 5. mes vacío ----------------------------------------------------------------------------------------------------
@@ -246,7 +279,7 @@ def test_panel_no_escribe_ni_muestra_duenio(host):
     # el copy distingue este reporte del de pauta y del panel vivo
     assert "Cumplimiento de pauta" in texto and "auditoría" in texto
     nodos = list(_walk(tree))
-    assert any(n["t"] == "kv" and n["key"] == "Eventos registrados" for n in nodos)
+    assert any(n["t"] == "kv" and n["key"] == "Emisiones registradas" for n in nodos)
     assert any(n["t"] == "button" and n.get("command") == "produccion.roper_exportar" for n in nodos)
 
 
@@ -255,5 +288,5 @@ def test_panel_mes_vacio_sin_boton(host):
     h.run_command("produccion.roper_campo", {"mes": "2026-09"})
     tree = h.draw_editor("produccion.reporte_operacion")
     nodos = list(_walk(tree))
-    assert any(n["t"] == "label" and "No hay nada registrado" in (n.get("text") or "") for n in nodos)
+    assert any(n["t"] == "label" and "No hay emisiones registradas" in (n.get("text") or "") for n in nodos)
     assert not any(n["t"] == "button" and n.get("command") == "produccion.roper_exportar" for n in nodos)
