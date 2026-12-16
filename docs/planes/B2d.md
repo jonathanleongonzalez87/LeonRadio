@@ -125,3 +125,9 @@ Este plan detalla **B2d-1 a nivel de implementación** (el ciclo a hacer ahora) 
 - **[por confirmar dueño]** Si este Excel se entrega al cliente como constancia, ¿la hoja «Emisiones del mes» debería listar solo «Emitida» y dejar saltadas/interrumpidas/fallidas para la auditoría de operación (B2d-2)? En esta ronda se mantienen las 4 clases (decisión tomada), con avisos claros de que «Emitido en el mes» solo cuenta emitidas.
 - Tercera hoja «Cómo leerlo» (leyenda de estados + fecha de generación), en vez de la nota al pie de la hoja 1 y las notas en el panel.
 - Unificar la atribución de emisiones (`emitido_en_rango` / `_emisiones_mes` de B2d + el conteo de A6b) en un solo generador a futuro; `xlsx.py` sin tope de tamaño del libro.
+
+### Deuda abierta en la ronda de correcciones de B2d-2 (2026-12-16)
+- **[por confirmar dueño]** «Horas al aire» suma solo `played_ms` de las emisiones `completed`. Una emisión **«Interrumpida»** salió al aire en parte (tiene `played_ms`), pero **no suma** a «Horas al aire»; hoy la nota del panel lo explica. Si el dueño quiere que las horas incluyan el tiempo parcial de las interrumpidas, hay que sumar su `played_ms` (y aclarar la etiqueta).
+- **[por confirmar dueño]** La atribución Cliente/Contrato del cronológico queda **en blanco si el compromiso está archivado**, porque se hereda de `cumplimiento.calcular(solo_vigentes=False)` (que solo trae compromisos vivos). Si se quiere mostrar el cliente/contrato de emisiones etiquetadas contra compromisos ya archivados, hay que resolverlos aparte.
+- **Reemplazo silencioso** del reporte del mismo mes (nombre determinístico); `write_bytes` sigue un symlink si lo hubiera. Patrón heredado de B2b/B2d-1; si molesta, avisar/versionar o romper symlinks antes de escribir.
+- La **ruta completa** del archivo (incluye el nombre de usuario de Windows) se muestra en el mensaje de éxito. Patrón aceptado (igual que B2b/B2d-1); el reporte se guarda en una carpeta que el usuario eligió.
