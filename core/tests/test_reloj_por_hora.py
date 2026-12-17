@@ -94,8 +94,10 @@ def test_migracion13_desde_v12_conserva_todo_y_es_idempotente(v12_db):
     assert [f[:idx] + f[idx + 1:] for f in nuevas] == filas                 # solo se agrega la columna; todo igual
     assert all(f[idx] is None for f in nuevas)                              # sin relleno
     assert conn.execute("SELECT COUNT(*) FROM parrilla_hora").fetchone()[0] == 0
-    for t, datos in otras.items():             # m15 (A4d-2) suma `reloj.formula_id` al final: se compara sin esa columna
-        cols_t = [r["name"] for r in conn.execute(f"PRAGMA table_info({t})") if r["name"] != "formula_id"]
+    # Columnas añadidas después de v12 (m15: reloj.formula_id; m23: identidad y línea artística del programa): se comparan sin ellas.
+    posteriores = {"formula_id", "publico", "tono", "slogan", "suena", "evita"}
+    for t, datos in otras.items():
+        cols_t = [r["name"] for r in conn.execute(f"PRAGMA table_info({t})") if r["name"] not in posteriores]
         assert [tuple(r) for r in conn.execute(f"SELECT {', '.join(cols_t)} FROM {t} ORDER BY id")] == datos
     assert entities.check_declaration(conn, entidades.PARRILLA) == []
     assert entities.check_declaration(conn, entidades.PARRILLA_HORA) == []

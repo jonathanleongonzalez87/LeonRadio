@@ -14,6 +14,9 @@ PROGRAMA = Entity(
     fields=(Field("nombre", required=True), Field("nombre_norm", derived_from="nombre", unique=True),
             Field("concepto", max_len=2000), Field("formato"),
             Field("estado", choices=("idea", "activo", "pausado", "finalizado")),
-            Field("responsable_id", "int", ref="persona"), Field("color", choices=COLORES, max_len=30)))
+            Field("responsable_id", "int", ref="persona"), Field("color", choices=COLORES, max_len=30),
+            # Identidad y línea artística (B3a): a quién le habla, su tono, su frase, qué suena y qué se evita.
+            Field("publico", max_len=2000), Field("tono", max_len=2000), Field("slogan", max_len=200),
+            Field("suena", max_len=2000), Field("evita", max_len=2000)))
 
 ALL = (PERSONA, PROGRAMA)
