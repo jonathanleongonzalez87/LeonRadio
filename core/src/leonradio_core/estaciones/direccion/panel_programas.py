@@ -127,8 +127,12 @@ class ProgramasPanel(sdk.Editor):
         ui.label(NUEVO[e] if fila is None else G.nombre_de(e, fila), "title")
         valores = ({k: x if isinstance(x, str) else "" for k, x in borrador.items()} if borrador is not None
                    else self._valores(d, e, fila))
-        ui.form("programas.campo", getattr(self, f"_campos_{e}")(d, valores))
         if e == "programa":
+            ui.form("programas.campo", self._campos_programa(d, valores))
+            ui.label("Identidad", "accent")
+            ui.form("programas.campo", self._campos_identidad(valores))
+            ui.label("Línea artística", "accent")
+            ui.form("programas.campo", self._campos_linea(valores))
             clave = valores.get("color") or ""
             ui.label("Color", "muted")
             ui.custom("muestras", colores=paleta.como_lista(), actual=clave if clave in paleta.CLAVES else "",
@@ -136,6 +140,7 @@ class ProgramasPanel(sdk.Editor):
             if not clave:
                 ui.label("Sin color elegido se usa uno automático, siempre el mismo para este programa.", "muted")
         else:
+            ui.form("programas.campo", self._campos_persona(d, valores))
             ui.label(PRIVACIDAD, "muted")
         ui.label("Rellena los campos y pulsa «Guardar»." if borrador is not None
                  else "Los cambios se guardan al salir de cada campo.", "muted")
@@ -172,7 +177,9 @@ class ProgramasPanel(sdk.Editor):
             return {"nombre": fila["nombre"], "rol": G.ROLES.get(fila["rol"], ""), "notas": fila["notas"] or ""}
         return {"nombre": fila["nombre"], "formato": fila["formato"] or "", "concepto": fila["concepto"] or "",
                 "estado": G.ESTADOS.get(fila["estado"], ""), "color": fila["color"] or "",
-                "responsable_id": self._opcion(d, d["persona_por_id"].get(fila["responsable_id"]) if fila["responsable_id"] else None)}
+                "responsable_id": self._opcion(d, d["persona_por_id"].get(fila["responsable_id"]) if fila["responsable_id"] else None),
+                "publico": fila["publico"] or "", "tono": fila["tono"] or "", "slogan": fila["slogan"] or "",
+                "suena": fila["suena"] or "", "evita": fila["evita"] or ""}
 
     def _campos_persona(self, d: dict, v: dict) -> list[dict]:
         return [_texto("nombre", "Nombre", v.get("nombre", ""), "Nombre de la persona"),
@@ -187,3 +194,14 @@ class ProgramasPanel(sdk.Editor):
                 _texto("concepto", "Concepto", v.get("concepto", ""), "Opcional: de qué trata el programa"),
                 _select("estado", "Estado", v.get("estado") or "(elige el estado)", ["(elige el estado)", *G.ESTADOS.values()]),
                 _select("responsable_id", "Responsable", v.get("responsable_id") or "(ninguno)", ["(ninguno)", *personas])]
+
+    @staticmethod
+    def _campos_identidad(v: dict) -> list[dict]:
+        return [_texto("publico", "Público", v.get("publico", ""), "Opcional: a quién le habla el programa"),
+                _texto("tono", "Tono", v.get("tono", ""), "Opcional: cómo suena y cómo se habla"),
+                _texto("slogan", "Eslogan", v.get("slogan", ""), "Opcional: frase corta que lo resume")]
+
+    @staticmethod
+    def _campos_linea(v: dict) -> list[dict]:
+        return [_texto("suena", "Qué suena", v.get("suena", ""), "Opcional: música y temas que sí van"),
+                _texto("evita", "Qué se evita", v.get("evita", ""), "Opcional: lo que no va")]

@@ -13,10 +13,13 @@ import sqlite3
 from ... import entities, paleta, sdk
 
 NOMBRE = {"programa": "Programa", "persona": "Persona"}
-CLAVES = {"programa": ("nombre", "formato", "concepto", "estado", "responsable_id", "color"),
+CLAVES = {"programa": ("nombre", "formato", "concepto", "estado", "responsable_id", "color",
+                       "publico", "tono", "slogan", "suena", "evita"),
           "persona": ("nombre", "rol", "notas")}
 ETIQUETA = {"programa": {"nombre": "nombre", "nombre_norm": "nombre", "formato": "formato", "concepto": "concepto",
-                         "estado": "estado", "responsable_id": "responsable", "color": "color"},
+                         "estado": "estado", "responsable_id": "responsable", "color": "color",
+                         "publico": "público", "tono": "tono", "slogan": "eslogan", "suena": "qué suena",
+                         "evita": "qué se evita"},
             "persona": {"nombre": "nombre", "nombre_norm": "nombre", "rol": "rol", "notas": "notas"}}
 ESTADOS = {"idea": "Idea", "activo": "Activo", "pausado": "Pausado", "finalizado": "Finalizado"}
 ROLES = {"locutor": "Locutor", "productor": "Productor", "tecnico": "Técnico", "director": "Director", "otro": "Otro"}
@@ -46,7 +49,8 @@ def preparar(reg, entidad: str, actual: dict | None, valores: dict, parcial: boo
     v = {k: (None if _vacio(x) else x) for k, x in valores.items()}
     if not parcial and ((actual is None and v.get("nombre") is None) or ("nombre" in v and v["nombre"] is None)):
         raise ValueError("falta «nombre»")
-    out = {k: x for k, x in v.items() if k in ("nombre", "formato", "concepto", "notas")}
+    out = {k: x for k, x in v.items()
+           if k in ("nombre", "formato", "concepto", "notas", "publico", "tono", "slogan", "suena", "evita")}
     if isinstance(out.get("nombre"), str):
         otros = reg.list(entidad, where={"nombre_norm": entities.norm(out["nombre"])}, include_archived=True, limit=1)["items"] \
             if entidad == "programa" else []
