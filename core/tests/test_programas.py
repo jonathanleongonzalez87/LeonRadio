@@ -159,7 +159,7 @@ def test_validaciones_del_programa(host):
     assert "color" not in host.state["programas.sel"]["borrador"]
     assert err(host, "programas.campo", estado="soñado") == "el estado debe ser idea, activo, pausado o finalizado"
     assert err(host, "programas.campo", responsable_id="Nadie") == "elige una persona activa como responsable"
-    assert "demasiado largo" in err(host, "programas.campo", concepto="x" * 2001)
+    assert "admite hasta 2000" in err(host, "programas.campo", concepto="x" * 2001)
     run(host, "programas.ver", entidad="programa")
     assert err(host, "programas.guardar") == "falta «nombre»"
 
@@ -180,16 +180,18 @@ def test_identidad_y_linea_artistica_se_guardan(host):
     nodos = panel(host, "Programas")
     claves = [f["key"] for n in nodos if n["t"] == "form" for f in n["fields"]]
     assert {"publico", "tono", "slogan", "suena", "evita"} <= set(claves)
-    assert {"Identidad", "Línea artística"} <= {n.get("text") for n in nodos if n["t"] == "label"}
+    assert {"IDENTIDAD", "LÍNEA ARTÍSTICA"} <= {n.get("text") for n in nodos if n["t"] == "label"}
 
 
 def test_max_len_de_identidad_se_valida(host):
+    # Borrador: el eslogan (200) también falla al salir del campo, no solo al guardar.
     run(host, "programas.ver", entidad="programa")
+    assert "admite hasta 200 caracteres" in err(host, "programas.campo", slogan="x" * 201)
     run(host, "programas.campo", nombre="Programa Largo")
     pid = run(host, "programas.guardar")
     run(host, "programas.ver", entidad="programa", id=pid)
-    assert "200" in err(host, "programas.campo", slogan="x" * 201)            # eslogan corto
-    assert "demasiado largo" in err(host, "programas.campo", publico="x" * 2001)
+    assert "admite hasta 200 caracteres" in err(host, "programas.campo", slogan="x" * 201)
+    assert "admite hasta 2000" in err(host, "programas.campo", publico="x" * 2001)
     assert host.entities.get("programa", pid)["slogan"] is None
 
 

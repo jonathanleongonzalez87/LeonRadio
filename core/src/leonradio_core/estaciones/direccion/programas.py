@@ -188,14 +188,19 @@ def del_formulario(reg, entidad: str, clave: str, raw):
     return texto
 
 
-def _texto_del_campo(entidad: str, clave: str, raw) -> str:
+def _max_len(reg, entidad: str, clave: str) -> int:
+    return next((f.max_len for f in reg.get_entity(entidad).fields if f.name == clave), MAX_TEXTO)
+
+
+def _texto_del_campo(reg, entidad: str, clave: str, raw) -> str:
     if isinstance(raw, str):
-        if len(raw) > MAX_TEXTO:
-            raise ValueError(f"«{ETIQUETA[entidad].get(clave, clave)}» es demasiado largo (máximo {MAX_TEXTO} caracteres)")
+        maximo = _max_len(reg, entidad, clave)
+        if len(raw) > maximo:
+            raise ValueError(f"«{clave}» admite hasta {maximo} caracteres")
         return raw
     if raw is None:
         return ""
-    raise ValueError(f"«{ETIQUETA[entidad].get(clave, clave)}» no es un valor válido")
+    raise ValueError(f"«{clave}» no es un valor válido")
 
 
 def register(host: sdk.Host) -> None:
@@ -228,13 +233,13 @@ def register(host: sdk.Host) -> None:
         try:
             if sel["id"] is None:
                 preparar(reg, entidad, None, {k: None for k in valores}, parcial=True)
-                valores = {k: _texto_del_campo(entidad, k, raw) for k, raw in valores.items()}
+                valores = {k: _texto_del_campo(reg, entidad, k, raw) for k, raw in valores.items()}
                 ctx.set_state("programas.sel", {**sel, "borrador": {**sel["borrador"], **valores}})
                 api = {k: del_formulario(reg, entidad, k, raw) for k, raw in valores.items()}
                 _seguro(entidad, lambda: preparar(reg, entidad, None, api, parcial=True))
             else:
                 for k, raw in valores.items():
-                    _texto_del_campo(entidad, k, raw)
+                    _texto_del_campo(reg, entidad, k, raw)
                 editar(host, entidad, sel["id"], {k: del_formulario(reg, entidad, k, raw) for k, raw in valores.items()},
                        ctx.principal)
         except ValueError as exc:

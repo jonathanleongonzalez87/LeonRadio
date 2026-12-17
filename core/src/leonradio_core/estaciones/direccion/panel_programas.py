@@ -48,8 +48,8 @@ class ProgramasPanel(sdk.Editor):
 
     def draw(self, ui: UI, ctx: sdk.Context) -> None:
         ui.label("Programas", "title")
-        ui.label("Aquí defines los programas de la emisora, su formato, su color y quién los lleva. La Parrilla los usa "
-                 "para armar el horario.", "muted")
+        ui.label("Aquí defines los programas de la emisora: formato, color, identidad, línea artística y quién los lleva. "
+                 "La Parrilla los usa para armar el horario.", "muted")
         try:
             d = _leer(ctx)
         except Exception:  # noqa: BLE001 - nunca el texto técnico en pantalla
@@ -129,16 +129,17 @@ class ProgramasPanel(sdk.Editor):
                    else self._valores(d, e, fila))
         if e == "programa":
             ui.form("programas.campo", self._campos_programa(d, valores))
-            ui.label("Identidad", "accent")
-            ui.form("programas.campo", self._campos_identidad(valores))
-            ui.label("Línea artística", "accent")
-            ui.form("programas.campo", self._campos_linea(valores))
             clave = valores.get("color") or ""
             ui.label("Color", "muted")
             ui.custom("muestras", colores=paleta.como_lista(), actual=clave if clave in paleta.CLAVES else "",
                       command="programas.color", sin_color="Sin color (automático)")
             if not clave:
                 ui.label("Sin color elegido se usa uno automático, siempre el mismo para este programa.", "muted")
+            ui.label("IDENTIDAD", "accent")
+            ui.form("programas.campo", self._campos_identidad(valores))
+            ui.label("LÍNEA ARTÍSTICA", "accent")
+            ui.label("Guía de lo que suena y lo que no. El horario se arma en la Parrilla.", "muted")
+            ui.form("programas.campo", self._campos_linea(valores))
         else:
             ui.form("programas.campo", self._campos_persona(d, valores))
             ui.label(PRIVACIDAD, "muted")
@@ -197,11 +198,13 @@ class ProgramasPanel(sdk.Editor):
 
     @staticmethod
     def _campos_identidad(v: dict) -> list[dict]:
-        return [_texto("publico", "Público", v.get("publico", ""), "Opcional: a quién le habla el programa"),
-                _texto("tono", "Tono", v.get("tono", ""), "Opcional: cómo suena y cómo se habla"),
-                _texto("slogan", "Eslogan", v.get("slogan", ""), "Opcional: frase corta que lo resume")]
+        return [_texto("publico", "Público", v.get("publico", ""), "Opcional: a quién le habla, por ejemplo Jóvenes del barrio"),
+                _texto("tono", "Tono", v.get("tono", ""), "Opcional: cómo se habla, por ejemplo Cercano y alegre"),
+                _texto("slogan", "Eslogan", v.get("slogan", ""), "Opcional: frase corta, hasta 200 letras")]
 
     @staticmethod
     def _campos_linea(v: dict) -> list[dict]:
-        return [_texto("suena", "Qué suena", v.get("suena", ""), "Opcional: música y temas que sí van"),
-                _texto("evita", "Qué se evita", v.get("evita", ""), "Opcional: lo que no va")]
+        # Deuda UI (uischema): «Qué suena» y «Qué se evita» (y otros textos largos) son input de una línea;
+        # convendría un kind:"textarea" de ~3 líneas en el uischema/front. Fuera del alcance de B3a.
+        return [_texto("suena", "Qué suena", v.get("suena", ""), "Opcional: géneros y artistas que sí van, por ejemplo Salsa y champeta"),
+                _texto("evita", "Qué se evita", v.get("evita", ""), "Opcional: géneros, letras o temas que no van")]
