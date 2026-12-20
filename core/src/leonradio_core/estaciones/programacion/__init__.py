@@ -8,7 +8,7 @@ from ..panel import make_panel
 
 def register(host: sdk.Host) -> None:
     from ...entities import register_crud     # import tardío: db importa este paquete (ver db.py) antes que entities
-    from . import (catalogo, derechos, entidades, formulas, generador, metadatos, panel_generador, panel_metadatos, panel_parrilla, parrilla,
+    from . import (catalogo, derechos, entidades, formulas, generador, metadatos, panel_derechos, panel_generador, panel_metadatos, panel_parrilla, parrilla,
                    rankings)
 
     sdk.register_editor(make_panel("programacion"))
@@ -27,6 +27,7 @@ def register(host: sdk.Host) -> None:
     metadatos.register(host)
     derechos.register(host)
     sdk.register_editor(panel_metadatos.MetadatosPanel)
+    sdk.register_editor(panel_derechos.DerechosPanel)
     generador.register(host)
     sdk.register_editor(panel_generador.GeneradorPanel)
     # Nuevos paneles de esta estación: sdk.register_editor(MiPanel); comandos: host.register_command(...)

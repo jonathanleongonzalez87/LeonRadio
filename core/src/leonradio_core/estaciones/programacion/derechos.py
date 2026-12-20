@@ -29,8 +29,9 @@ SONADA = "file_type = 'audio' AND kind = 'music' AND status = 'completed'"
 ISRC_RE = library.ISRC_RE            # ISO 3901: país (2 letras) + registrante (3) + año (2 dígitos) + código (5 dígitos)
 _CONTROLES = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _CONTROLES_NOTAS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")      # las notas admiten saltos de línea y tabulaciones
+_CACHE = threading.Lock()
 _ARRANQUE = threading.Lock()      # la comprobación «¿hay relleno en curso?» y el arranque del hilo van juntos
-_MES = re.compile(r"^(\d{4})-(0[1-9]|1[0-2])$")
+_MES = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
 MSG_NO_DISPONIBLE = "Esa pieza no está disponible en la biblioteca"
 MSG_ISRC = "El ISRC debe tener 12 caracteres: 2 letras, 3 letras o números y 7 dígitos (por ejemplo QZXX12600001)"
 
@@ -67,13 +68,21 @@ def validar(campos) -> dict:
     return out
 
 
+MAX_ID = 2 ** 63 - 1                     # SQLite guarda enteros de 64 bits con signo
+MSG_PIEZA = "Pieza desconocida"
+
+
+def _id_ok(i) -> bool:
+    return isinstance(i, int) and not isinstance(i, bool) and 0 < i <= MAX_ID
+
+
 def _ids(ids) -> list[int]:
     if not isinstance(ids, (list, tuple)) or not ids:
         raise ValueError("Marca al menos una pieza")
     if len(ids) > MAX_LOTE:
         raise ValueError(f"Se pueden cambiar hasta {MAX_LOTE} piezas a la vez")
-    if any(isinstance(i, bool) or not isinstance(i, int) for i in ids):
-        raise ValueError("Pieza desconocida")
+    if not all(_id_ok(i) for i in ids):
+        raise ValueError(MSG_PIEZA)
     return list(dict.fromkeys(ids))
 
 
@@ -100,8 +109,8 @@ def _aplicar(host: sdk.Host, ids: list[int], valores: dict) -> int:
 def guardar(ctx: sdk.Context, asset_id, campos) -> dict:
     """Guarda los derechos de UNA pieza; los campos que vengan (aunque vacíos) se escriben, los demás no se tocan."""
     host = ctx._host
-    if isinstance(asset_id, bool) or not isinstance(asset_id, int):
-        raise ValueError("Pieza desconocida")
+    if not _id_ok(asset_id):
+        raise ValueError(MSG_PIEZA)
     nuevos = validar(campos)
     if not nuevos:
         raise ValueError("No hay cambios que guardar")
@@ -221,6 +230,62 @@ def _cancelar_relleno(ctx: sdk.Context) -> dict:
     return {"cancelado": activo}
 
 
+def _descartar_relleno(ctx: sdk.Context) -> dict:
+    """«Volver»: quita de la pantalla el resultado del último relleno (no toca uno que esté corriendo)."""
+    with _ARRANQUE:                                      # no pisar el avance de un relleno que otro cliente acaba de lanzar
+        job = getattr(ctx._host, "_derechos_job", None)
+        if not (job and job["hilo"].is_alive()):
+            ctx.set_state("programacion.derechos_relleno", None)
+    return {}
+
+
+# -- pantalla «Derechos» (A3b): selección, mes y caché -----------------------------------------------------------------------
+def leer(host: sdk.Host, asset_id) -> dict | None:
+    """Título, artista y los cinco datos de derechos de una pieza activa (texto, «» si falta), o None. Sin rutas."""
+    if not _id_ok(asset_id):
+        return None
+    with host.db_lock:
+        r = host.db.execute(f"SELECT title, artist, {', '.join(CAMPOS)} FROM assets WHERE id = ? AND status = 'active'", (asset_id,)).fetchone()
+    if r is None:
+        return None
+    return {"titulo": r["title"] or "", "artista": r["artist"] or "", **{c: r[c] or "" for c in CAMPOS}}
+
+
+def _elegir(ctx: sdk.Context, asset_id=None) -> dict:
+    if asset_id is not None and leer(ctx._host, asset_id) is None:
+        raise ValueError(MSG_NO_DISPONIBLE)
+    ctx.set_state("programacion.derechos_sel", asset_id)
+    return {"asset_id": asset_id}
+
+
+def _elegir_mes(ctx: sdk.Context, mes=None) -> dict:
+    mes = _rango_mes(ctx._host, mes if mes is not None else "")[0]       # valida; el error es un mensaje para el usuario
+    ctx.set_state("programacion.derechos_mes", mes)
+    return {"mes": mes}
+
+
+def _actualizar(ctx: sdk.Context) -> dict:
+    with _CACHE:
+        ctx._host._derechos_cache = {}
+    return {}
+
+
+def completitud_cacheada(host: sdk.Host, mes: str | None = None) -> dict:
+    """`completitud` guardada por (mes, `programacion.derechos_ver`): el panel se dibuja en cada sondeo y no debe recalcularla."""
+    mes = _rango_mes(host, mes)[0]
+    ver = int(host.state.get("programacion.derechos_ver") or 0)
+    with _CACHE:                                         # dos sondeos a la vez no mutan el dict al mismo tiempo (y calculan una vez)
+        cache = getattr(host, "_derechos_cache", None)
+        if cache is None:
+            cache = host._derechos_cache = {}
+        if (mes, ver) not in cache:
+            datos = completitud(host, mes)               # si falla, no se guarda nada
+            for k in [k for k in cache if k[1] != ver]:  # la versión vieja ya no sirve
+                del cache[k]
+            cache[(mes, ver)] = datos
+        return cache[(mes, ver)]
+
+
 # -- completitud --------------------------------------------------------------------------------------------------------------
 def _rango_mes(host: sdk.Host, mes: str | None) -> tuple[str, str, str]:
     """(mes 'AAAA-MM', inicio UTC, fin UTC exclusivo) del mes en hora de la emisora (America/Bogota)."""
@@ -228,7 +293,7 @@ def _rango_mes(host: sdk.Host, mes: str | None) -> tuple[str, str, str]:
     if mes is None:
         ahora = datetime.now(tz)
         mes = f"{ahora.year:04d}-{ahora.month:02d}"
-    m = _MES.match(mes) if isinstance(mes, str) else None
+    m = _MES.fullmatch(mes) if isinstance(mes, str) else None
     if not m or not 2000 <= int(m[1]) <= 2100:
         raise ValueError("Elige un mes válido (AAAA-MM)")
     y, mm = int(m[1]), int(m[2])
@@ -280,3 +345,7 @@ def register(host: sdk.Host) -> None:
     host.register_command("derechos.rellenar_desde_etiquetas", _lanzar_relleno, risk="datos")
     host.register_command("derechos.cancelar_relleno", _cancelar_relleno, risk="datos")
     host.register_command("derechos.completitud", lambda ctx, mes=None: completitud(ctx._host, mes))
+    host.register_command("derechos.elegir", _elegir)
+    host.register_command("derechos.elegir_mes", _elegir_mes)
+    host.register_command("derechos.actualizar", _actualizar)
+    host.register_command("derechos.descartar_relleno", _descartar_relleno)

@@ -10,6 +10,20 @@ const CAMPOS = [
   ["titulo", "Título"], ["artista", "Artista"], ["album", "Álbum"],
   ["genero", "Género"], ["anio", "Año"], ["pista", "Pista (por ejemplo 3 o 3/12)"],
 ];
+// Derechos (A3b): se guardan en la base de LeonRadio (comando derechos.guardar), no en el archivo.
+const DERECHOS = [
+  ["label", "Sello discográfico (productor fonográfico)",
+    "Quien produjo la grabación. Suele venir como «Sony Music», «Universal Music» o el nombre del sello independiente."],
+  ["composer", "Compositor o autor", "Quien escribió la música. Si son varios, sepáralos con « / »."],
+  ["publisher", "Editorial", "La editorial musical de la obra. No es lo mismo que el sello. Si no la sabes, déjala vacía."],
+  ["isrc", "ISRC", "Código de 12 caracteres de la grabación, por ejemplo CO-ABC-26-00001. Se guarda sin guiones."],
+  ["rights_notes", "Notas de derechos", "Solo para uso interno. No escribas teléfonos ni correos."],
+];
+const ISRC_RE = /^[A-Z]{2}[A-Z0-9]{3}\d{7}$/;
+const MSG_ISRC = "El ISRC debe tener 12 caracteres: 2 letras, 3 letras o números y 7 dígitos (por ejemplo QZXX12600001)";
+const MAX_NOTAS = 2000;
+const normIsrc = (v) => String(v).replace(/[\s-]/g, "").toUpperCase();
+const derDrafts = new Map();         // "e|d"+asset_id -> {der, base, msg, ocupado, paint}: viven aparte de las etiquetas (otra versión, otro guardado)
 const MAX_LADO = 1000;               // px: lado mayor de la carátula que se envía
 const MAX_BYTES = 170000;            // el servidor acepta 180 000; se deja margen
 const drafts = new Map();            // "asset:version" -> borrador (solo se conserva el último)
@@ -96,11 +110,141 @@ async function reducir(file) {
   throw new Error("No se pudo reducir la imagen lo bastante. Prueba con otra más pequeña.");
 }
 
+function derState(props, clave) {
+  const actual = props.derechos || {};
+  const base = Object.fromEntries(DERECHOS.map(([k]) => [k, String(actual[k] ?? "")]));
+  let s = derDrafts.get(clave);
+  if (!s) {
+    for (const k of [...derDrafts.keys()]) if (k[0] === clave[0]) derDrafts.delete(k);     // solo se recuerda la última pieza de cada modo
+    s = { der: { ...base }, base, msg: null, ocupado: false, paint: null };
+    derDrafts.set(clave, s);
+  } else {
+    const sucio = DERECHOS.some(([k]) => s.der[k].trim() !== s.base[k].trim());
+    if (!sucio) s.der = { ...base };                       // sin ediciones propias: se muestra lo que hay hoy en la base
+    s.base = base;
+  }
+  return s;
+}
+
+// Sección «Derechos»: texto de la base, sin leer el archivo. Funciona también con WAV y archivos no editables.
+function seccionDerechos(props, ctx, id, solo) {
+  const clave = `${solo ? "d" : "e"}${id}`;
+  const s = derState(props, clave);
+  const sec = el("section", "meta-der");
+  sec.setAttribute("aria-label", "Derechos");
+  const norm = (k) => (k === "isrc" ? normIsrc(s.der[k]) : s.der[k].trim());
+  const baseN = (k) => (k === "isrc" ? normIsrc(s.base[k]) : s.base[k].trim());
+  const cambiados = () => DERECHOS.map(([k]) => k).filter((k) => norm(k) !== baseN(k));
+  const isrcMalo = () => { const v = normIsrc(s.der.isrc); return v !== "" && !ISRC_RE.test(v); };
+
+  async function guardar() {
+    const ks = cambiados();
+    if (!ks.length) { s.msg = { tipo: "ok", texto: "Sin cambios." }; s.foco = true; return pintar(); }
+    if (isrcMalo()) return;
+    const campos = Object.fromEntries(ks.map((k) => [k, norm(k)]));
+    s.ocupado = true; s.msg = null; pintar();
+    try {
+      await runCommand("derechos.guardar", { asset_id: id, campos });
+      ks.forEach((k) => { s.der[k] = norm(k); });
+      s.base = { ...s.der };
+      s.ocupado = false;
+      s.msg = { tipo: "ok", texto: "Derechos guardados." };
+      if (solo) {                                           // vuelve solo al resumen; las cifras se recalculan porque cambió la versión
+        derDrafts.delete(clave);
+        try { await runCommand("derechos.elegir", { asset_id: null }); } catch (e) { console.error(e); }
+        ctx.refresh?.();
+        return;
+      }
+    } catch (e) {
+      const t = e && typeof e.message === "string" ? e.message : "";
+      s.ocupado = false;
+      s.msg = { tipo: "warn", texto: !t || e instanceof TypeError || /^derechos\.\w+: \d+$/.test(t)
+        ? "No se pudo guardar. Revisa tu conexión y vuelve a intentarlo." : t };
+    }
+    s.foco = true;
+    s.paint?.();
+    ctx.refresh?.();
+  }
+
+  function pintar() {
+    sec.replaceChildren();
+    sec.append(el("p", "u-label accent", "DERECHOS (para ACINPRO y SAYCO)"), el("p", "u-label muted", "Se guarda en LeonRadio, no en el archivo."));
+    const grid = el("div", "meta-der-campos");
+    let hint, bGuardar, msgBox;
+    const refrescarBoton = () => { const malo = isrcMalo(); bGuardar.disabled = s.ocupado || malo; hint.textContent = malo ? "Corrige el ISRC para guardar." : ""; };
+    DERECHOS.forEach(([k, etiqueta, ayuda]) => {
+      const fid = `der-${clave}-${k}`;
+      const caja = el("div", "meta-der-f");
+      const lab = el("label", "u-flab", etiqueta);
+      lab.htmlFor = fid;
+      const notas = k === "rights_notes";
+      const inp = document.createElement(notas ? "textarea" : "input");
+      inp.id = fid; inp.className = "u-fin"; inp.spellcheck = false;
+      if (notas) inp.rows = 3; else inp.type = "text";
+      inp.maxLength = notas ? MAX_NOTAS : k === "isrc" ? 20 : 200;
+      inp.value = s.der[k];
+      inp.disabled = s.ocupado;
+      const ay = el("p", "u-label muted meta-ayuda", ayuda);
+      ay.id = `${fid}-ayuda`;
+      const desc = [ay.id];
+      let err = null, cont = null;
+      if (k === "isrc") {
+        err = el("p", "u-label warn meta-msg", isrcMalo() ? MSG_ISRC : "");
+        err.id = `${fid}-err`; err.setAttribute("role", "alert");
+        desc.push(err.id);
+        inp.addEventListener("blur", () => { err.textContent = isrcMalo() ? MSG_ISRC : ""; refrescarBoton(); });
+      }
+      if (notas) { cont = el("span", "meta-cont", `${inp.value.length} / ${MAX_NOTAS}`); ay.append(" ", cont); }
+      inp.setAttribute("aria-describedby", desc.join(" "));
+      inp.addEventListener("input", () => {
+        s.der[k] = inp.value; s.msg = null;
+        msgBox?.replaceChildren();
+        if (cont) cont.textContent = `${inp.value.length} / ${MAX_NOTAS}`;
+        if (err && !isrcMalo()) err.textContent = "";
+        refrescarBoton();
+      });
+      caja.append(lab, inp, ay);
+      if (err) caja.append(err);
+      grid.append(caja);
+    });
+    sec.append(grid);
+    const fila = el("div", "u-row meta-der-acc");
+    bGuardar = boton("Guardar derechos", guardar, { primario: true, off: s.ocupado });
+    hint = el("span", "u-label muted");
+    fila.append(bGuardar, hint);
+    sec.append(fila);
+    msgBox = el("div");
+    if (s.ocupado) { const p = el("p", "u-label muted", "Guardando…"); p.setAttribute("role", "status"); msgBox.append(p); }
+    if (s.msg) {
+      const p = el("p", `u-label ${s.msg.tipo === "ok" ? "ok" : "warn"} meta-msg`, s.msg.texto);
+      p.setAttribute("role", s.msg.tipo === "ok" ? "status" : "alert");
+      msgBox.append(p);
+    }
+    sec.append(msgBox);
+    refrescarBoton();
+    if (s.foco) {                                           // el DOM se reconstruyó: el foco vuelve al botón si quedó en el aire
+      s.foco = false;
+      setTimeout(() => { const a = document.activeElement; if (sec.isConnected && (!a || a === document.body)) bGuardar.focus(); }, 0);
+    }
+  }
+
+  s.paint = pintar;
+  pintar();
+  return sec;
+}
+
 export function metaEditor(props, ctx = {}) {
   const root = el("div", "meta-editor");
   const id = Number(props.asset_id);
   if (!Number.isInteger(id) || id < 1) { root.append(el("p", "u-label warn", "No se pudo abrir esta pieza. Vuelve a la lista y elige otra.")); return root; }
+  if (props.solo_derechos) {                         // desde el panel «Derechos»: solo esta sección, con el nombre de la pieza
+    const t = el("p", "u-label title", String(props.pieza || ""));
+    t.title = t.textContent;
+    root.append(t, seccionDerechos(props, ctx, id, true));
+    return root;
+  }
   const d = borrador(props);
+  const secDer = seccionDerechos(props, ctx, id, false);
   const carpeta = String(props.carpeta_respaldos || "_Respaldos LeonRadio");
   const coverV = Number.isFinite(Number(props.cover_v)) ? Math.trunc(Number(props.cover_v)) : 0;
   const original = props.campos || {};
@@ -275,6 +419,7 @@ export function metaEditor(props, ctx = {}) {
         root.append(fila);
       }
     }
+    root.append(el("hr", "u-sep"), secDer);
     if (d.foco) {                                       // el DOM se reconstruye: se devuelve el foco al botón que lo tenía
       const clave = d.foco;
       setTimeout(() => {

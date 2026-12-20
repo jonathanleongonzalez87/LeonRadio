@@ -5,7 +5,7 @@ from __future__ import annotations
 from ... import sdk
 from ...library import CARPETA_RESPALDOS
 from ...uischema import UI
-from . import metadatos
+from . import derechos, metadatos
 
 _CACHE: dict = {}      # (ruta, mtime_ns, tamaño) -> lectura; el panel se redibuja seguido y mutagen no debe releer cada vez
 _CACHE_MAX = 400
@@ -54,7 +54,8 @@ class MetadatosPanel(sdk.Editor):
             ui.custom("meta-editor", asset_id=sel, version=int(ctx.state.get("programacion.meta_ver") or 0),
                       nombre=ruta.name, cover_v=ruta.stat().st_mtime_ns, carpeta_respaldos=CARPETA_RESPALDOS,
                       editable=info["editable"], motivo=info["motivo"], tiene_caratula=info["tiene_caratula"],
-                      campos={c: info[c] for c in metadatos.CAMPOS})
+                      campos={c: info[c] for c in metadatos.CAMPOS},
+                      derechos={c: p[c] for c in derechos.CAMPOS} if (p := derechos.leer(host, sel)) else {})
             return
         q = ctx.state.get("programacion.meta_q") or ""
         off = int(ctx.state.get("programacion.meta_offset") or 0)
