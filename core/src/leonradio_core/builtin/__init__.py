@@ -429,6 +429,8 @@ class StreamingEditor(sdk.Editor):
                 ui.kv("Sonando", st["song"] or "—")
                 if st["recording"]:
                     ui.label(f"Grabando en: {st['record_path']}", "muted")
+                    if st.get("record_closes_at"):
+                        ui.kv("Archivo actual", f"lleva {_hms(st.get('record_seconds', 0))} · se cierra a las {st['record_closes_at']}")
                 ui.label("Transmite la entrada de audio elegida (pestaña Fuente)." if from_input
                          else "Transmite lo mismo que sale por la salida principal (con pisadores y todo).", "muted")
             with t.tab("Fuente"):
@@ -493,6 +495,13 @@ class StreamingEditor(sdk.Editor):
                      "options": ["64", "96", "128", "160", "192", "256", "320"]},
                     {"key": "record_dir", "label": "Carpeta de grabaciones", "kind": "text", "value": cfg.get("record_dir", ""),
                      "placeholder": "Música\\LeonRadio grabaciones (por defecto)"},
+                    {"key": "record_split", "label": "Dividir la grabación", "kind": "select",
+                     "value": cfg.get("record_split", "none"),
+                     "options": [{"value": "none", "label": "Sin límite (un solo archivo)"},
+                                 {"value": "hora", "label": "Cada hora en punto (un reloj completo)"},
+                                 {"value": "minutos", "label": "Cada cierto número de minutos"}]},
+                    {"key": "record_minutes", "label": "Minutos por archivo (1 a 720)", "kind": "number",
+                     "value": cfg.get("record_minutes", 60)},
                 ])
 
 
@@ -616,6 +625,12 @@ def register(host: sdk.Host, output=None, autoplay: bool | None = None) -> Playo
         return playout.stream_set(**fields)
 
     playout.stream.record_check = lambda folder: sdk.Context(host, "builtin", frozenset()).safe_path(folder, create_ok=True)
+    def _station_info() -> tuple[str, str]:
+        cfg = sdk.Context(host, "builtin", frozenset()).config
+        short = "".join(ch for ch in str(cfg.get("short") or "") if ch.isalnum() or ch in " -_")[:20].strip()
+        return str(cfg.get("timezone") or ""), short
+
+    playout.stream.station = _station_info
     host.register_command("stream.set", _stream_set)
     host.register_command("stream.input_monitor", lambda ctx, on=True: playout.stream_monitor(on))
     host.register_command("stream.refresh_inputs", lambda ctx: {"inputs": playout.refresh_inputs()})

@@ -13,7 +13,7 @@ import socket
 import ssl
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import quote
@@ -21,12 +21,13 @@ from urllib.parse import quote
 import numpy as np
 
 from .capture import InputCapture
+from .recorder import MAX_MINUTES, MIN_MINUTES, SPLITS, Recorder, station_zone
 from .sources import SAMPLE_RATE as SR
 
 DEFAULTS: dict[str, Any] = {
     "host": "", "port": 8000, "mount": "/stream", "user": "source", "password": "",
     "name": "", "description": "", "genre": "", "url": "", "bitrate": 128, "public": False,
-    "tls": False, "reconnect": True, "record_dir": "",
+    "tls": False, "reconnect": True, "record_dir": "", "record_split": "none", "record_minutes": 60,
     "source": "mezcla", "input_device": "", "input_mode": "estereo", "input_left": 1, "input_right": 2,
     "input_gain_db": 0.0,
 }
@@ -85,15 +86,36 @@ def _clean_input(c: dict[str, Any], strict: bool) -> None:
     c["input_gain_db"] = g
 
 
+def _clean_record(c: dict[str, Any], strict: bool) -> None:
+    if c["record_split"] not in SPLITS:
+        if strict:
+            raise ValueError("Dividir la grabación: elige «Sin límite», «Cada hora en punto» o «Cada N minutos»")
+        c["record_split"] = "none"
+    n = _num(c["record_minutes"], DEFAULTS["record_minutes"], "Los minutos", strict)
+    if not n.is_integer() or not MIN_MINUTES <= n <= MAX_MINUTES:
+        if strict:
+            raise ValueError(f"Los minutos de cada archivo deben ser un número entero entre {MIN_MINUTES} y {MAX_MINUTES}")
+        n = DEFAULTS["record_minutes"]
+    c["record_minutes"] = int(n)
+
+
 def _clean(cfg: dict[str, Any], strict: bool = False) -> dict[str, Any]:
     c = {**DEFAULTS, **{k: v for k, v in cfg.items() if k in DEFAULTS}}
     _clean_input(c, strict)
+    _clean_record(c, strict)
     c["port"] = int(c["port"] or 8000)
     c["bitrate"] = int(c["bitrate"]) if int(c["bitrate"] or 0) in BITRATES else 128
     mount = str(c["mount"] or "/stream").strip()
     c["mount"] = mount if mount.startswith("/") else "/" + mount
     c["host"] = str(c["host"]).strip()
     return c
+
+
+def _why(exc: Exception) -> str:
+    """Motivo corto y sin rutas para el operador."""
+    if isinstance(exc, OSError):
+        return exc.strerror or "error de disco"
+    return str(exc) if isinstance(exc, StreamError) else "error al grabar"
 
 
 def header_value(text: object) -> str:
@@ -122,6 +144,9 @@ class StreamService:
         self._record_path = ""
         self._song = ""
         self._pending_song = False
+        self._rec_info: dict[str, Any] = {}
+        self.station: Callable[[], tuple[str, str]] = lambda: ("", "")   # (zona horaria, siglas) de la emisora; la fija quien lo crea
+        self.clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc)   # reloj (se inyecta en las pruebas)
         self.record_check: Callable[[str], Path] | None = None   # valida la carpeta de grabación (la fija quien lo crea)
 
     # ------------------------------------------------------------- configuración
@@ -259,6 +284,7 @@ class StreamService:
         secs = int(time.time() - self._since) if self._state == "live" and self._since else 0
         return {"state": self._state, "message": self._message, "seconds": secs, "kb": self._bytes // 1024,
                 "recording": self._want_record and bool(self._record_path), "record_path": self._record_path,
+                **self._rec_info,
                 "song": self._song, "input": self.capture.state(),
                 "monitor": self._monitor_until > time.monotonic()}
 
@@ -329,9 +355,12 @@ class StreamService:
                 # --- grabación
                 if self._want_record and rec is None:
                     rec = self._open_record(c)
+                    if rec is None:                       # no se pudo abrir: se sigue transmitiendo sin grabar
+                        self._want_record = False
                 if not self._want_record and rec is not None:
                     rec.close()
-                    rec, self._record_path = None, ""
+                    rec = None
+                    self._rec_done()
                 # --- audio
                 try:
                     mix = self.frames.get(timeout=0.25)
@@ -346,13 +375,17 @@ class StreamService:
                 if mix is None or not len(mix):
                     continue
                 pcm = (np.clip(mix, -1.0, 1.0) * 32767).astype("<i2")
-                data = enc.encode(pcm.tobytes())
-                if not data:
-                    continue
+                data = enc.encode(pcm.tobytes()) if sock is not None else b""     # la grabación lleva su propio codificador
                 if rec is not None:
-                    rec.write(data)
-                    rec.flush()                           # si el programa se cierra mal, lo grabado queda en disco
-                if sock is not None:
+                    try:
+                        rec.write(pcm)
+                        self._rec_progress(rec)
+                    except Exception as exc:              # disco lleno, archivo nuevo imposible…: la transmisión sigue
+                        rec = None
+                        self._want_record = False
+                        self._rec_done()
+                        self._set(self._state, f"La grabación se detuvo: {_why(exc)}. Revisa el disco y vuelve a grabar.")
+                if sock is not None and data:
                     try:
                         sock.sendall(data)
                         self._bytes += len(data)
@@ -379,7 +412,7 @@ class StreamService:
                 self._close(sock)
             if rec is not None:
                 rec.close()
-                self._record_path = ""
+            self._rec_done()
             if self._state in ("live", "connecting", "reconnecting"):
                 self._set("stopped", "Desconectado")
             self._sync_capture()                      # el hilo termina (error, 401…): la entrada no queda abierta
@@ -396,17 +429,34 @@ class StreamService:
         except OSError:
             pass
 
-    def _open_record(self, c: dict[str, Any]) -> Any:
+    def _rec_progress(self, rec: Recorder) -> None:
+        end = rec.closes_at
+        tz, _ = self.station()
+        self._record_path = rec.path
+        self._rec_info = {"record_seconds": int(rec.seconds), "record_split": rec.split,
+                          "record_closes_at": f"{end.astimezone(station_zone(tz)):%H:%M}" if end else ""}
+
+    def _rec_done(self) -> None:
+        self._record_path = ""
+        self._rec_info = {}
+
+    def _open_record(self, c: dict[str, Any]) -> Recorder | None:
         folder = Path.home() / "Music" / "LeonRadio grabaciones"
         if c["record_dir"]:
             try:                                  # la config podría venir de un config.json editado a mano: se revalida
                 folder = self.record_check(c["record_dir"]) if self.record_check else Path(c["record_dir"])
-            except ValueError:
-                self._set(self._state, "La carpeta de grabaciones no está permitida: se graba en la carpeta por defecto")
-        folder.mkdir(parents=True, exist_ok=True)
-        path = folder / f"LeonRadio {datetime.now():%Y-%m-%d %H-%M-%S}.mp3"
-        self._record_path = str(path)
-        return open(path, "ab")
+            except ValueError:                    # no se graba en otro lado en silencio: un reloj completo no se puede perder
+                self._set(self._state, "La carpeta de grabaciones no está permitida: elige otra en Emisora.")
+                return None
+        tz_name, prefix = self.station()
+        try:
+            rec = Recorder(folder, c["record_split"], c["record_minutes"], station_zone(tz_name), self.clock,
+                           lambda: self._encoder(c["bitrate"]), SR, prefix or "LeonRadio")
+        except Exception as exc:  # noqa: BLE001 - un problema de grabación no corta la transmisión
+            self._set(self._state, f"No se pudo empezar a grabar: {_why(exc)}. Revisa la carpeta de grabaciones.")
+            return None
+        self._rec_progress(rec)
+        return rec
 
     def _open(self, c: dict[str, Any]) -> socket.socket:
         """Conecta y se presenta al servidor (PUT de Icecast 2; si no lo admite, SOURCE de Icecast 1)."""
