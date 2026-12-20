@@ -13,10 +13,13 @@ import sqlite3
 from ... import entities, paleta, sdk
 
 NOMBRE = {"programa": "Programa", "persona": "Persona"}
-CLAVES = {"programa": ("nombre", "formato", "concepto", "estado", "responsable_id", "color"),
+CLAVES = {"programa": ("nombre", "formato", "concepto", "estado", "responsable_id", "color",
+                       "publico", "tono", "slogan", "suena", "evita"),
           "persona": ("nombre", "rol", "notas")}
 ETIQUETA = {"programa": {"nombre": "nombre", "nombre_norm": "nombre", "formato": "formato", "concepto": "concepto",
-                         "estado": "estado", "responsable_id": "responsable", "color": "color"},
+                         "estado": "estado", "responsable_id": "responsable", "color": "color",
+                         "publico": "público", "tono": "tono", "slogan": "eslogan", "suena": "qué suena",
+                         "evita": "qué se evita"},
             "persona": {"nombre": "nombre", "nombre_norm": "nombre", "rol": "rol", "notas": "notas"}}
 ESTADOS = {"idea": "Idea", "activo": "Activo", "pausado": "Pausado", "finalizado": "Finalizado"}
 ROLES = {"locutor": "Locutor", "productor": "Productor", "tecnico": "Técnico", "director": "Director", "otro": "Otro"}
@@ -46,7 +49,8 @@ def preparar(reg, entidad: str, actual: dict | None, valores: dict, parcial: boo
     v = {k: (None if _vacio(x) else x) for k, x in valores.items()}
     if not parcial and ((actual is None and v.get("nombre") is None) or ("nombre" in v and v["nombre"] is None)):
         raise ValueError("falta «nombre»")
-    out = {k: x for k, x in v.items() if k in ("nombre", "formato", "concepto", "notas")}
+    out = {k: x for k, x in v.items()
+           if k in ("nombre", "formato", "concepto", "notas", "publico", "tono", "slogan", "suena", "evita")}
     if isinstance(out.get("nombre"), str):
         otros = reg.list(entidad, where={"nombre_norm": entities.norm(out["nombre"])}, include_archived=True, limit=1)["items"] \
             if entidad == "programa" else []
@@ -184,14 +188,19 @@ def del_formulario(reg, entidad: str, clave: str, raw):
     return texto
 
 
-def _texto_del_campo(entidad: str, clave: str, raw) -> str:
+def _max_len(reg, entidad: str, clave: str) -> int:
+    return next((f.max_len for f in reg.get_entity(entidad).fields if f.name == clave), MAX_TEXTO)
+
+
+def _texto_del_campo(reg, entidad: str, clave: str, raw) -> str:
     if isinstance(raw, str):
-        if len(raw) > MAX_TEXTO:
-            raise ValueError(f"«{ETIQUETA[entidad].get(clave, clave)}» es demasiado largo (máximo {MAX_TEXTO} caracteres)")
+        maximo = _max_len(reg, entidad, clave)
+        if len(raw) > maximo:
+            raise ValueError(f"«{clave}» admite hasta {maximo} caracteres")
         return raw
     if raw is None:
         return ""
-    raise ValueError(f"«{ETIQUETA[entidad].get(clave, clave)}» no es un valor válido")
+    raise ValueError(f"«{clave}» no es un valor válido")
 
 
 def register(host: sdk.Host) -> None:
@@ -224,13 +233,13 @@ def register(host: sdk.Host) -> None:
         try:
             if sel["id"] is None:
                 preparar(reg, entidad, None, {k: None for k in valores}, parcial=True)
-                valores = {k: _texto_del_campo(entidad, k, raw) for k, raw in valores.items()}
+                valores = {k: _texto_del_campo(reg, entidad, k, raw) for k, raw in valores.items()}
                 ctx.set_state("programas.sel", {**sel, "borrador": {**sel["borrador"], **valores}})
                 api = {k: del_formulario(reg, entidad, k, raw) for k, raw in valores.items()}
                 _seguro(entidad, lambda: preparar(reg, entidad, None, api, parcial=True))
             else:
                 for k, raw in valores.items():
-                    _texto_del_campo(entidad, k, raw)
+                    _texto_del_campo(reg, entidad, k, raw)
                 editar(host, entidad, sel["id"], {k: del_formulario(reg, entidad, k, raw) for k, raw in valores.items()},
                        ctx.principal)
         except ValueError as exc:

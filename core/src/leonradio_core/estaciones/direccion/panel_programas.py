@@ -48,8 +48,8 @@ class ProgramasPanel(sdk.Editor):
 
     def draw(self, ui: UI, ctx: sdk.Context) -> None:
         ui.label("Programas", "title")
-        ui.label("Aquí defines los programas de la emisora, su formato, su color y quién los lleva. La Parrilla los usa "
-                 "para armar el horario.", "muted")
+        ui.label("Aquí defines los programas de la emisora: formato, color, identidad, línea artística y quién los lleva. "
+                 "La Parrilla los usa para armar el horario.", "muted")
         try:
             d = _leer(ctx)
         except Exception:  # noqa: BLE001 - nunca el texto técnico en pantalla
@@ -127,15 +127,21 @@ class ProgramasPanel(sdk.Editor):
         ui.label(NUEVO[e] if fila is None else G.nombre_de(e, fila), "title")
         valores = ({k: x if isinstance(x, str) else "" for k, x in borrador.items()} if borrador is not None
                    else self._valores(d, e, fila))
-        ui.form("programas.campo", getattr(self, f"_campos_{e}")(d, valores))
         if e == "programa":
+            ui.form("programas.campo", self._campos_programa(d, valores))
             clave = valores.get("color") or ""
             ui.label("Color", "muted")
             ui.custom("muestras", colores=paleta.como_lista(), actual=clave if clave in paleta.CLAVES else "",
                       command="programas.color", sin_color="Sin color (automático)")
             if not clave:
                 ui.label("Sin color elegido se usa uno automático, siempre el mismo para este programa.", "muted")
+            ui.label("IDENTIDAD", "accent")
+            ui.form("programas.campo", self._campos_identidad(valores))
+            ui.label("LÍNEA ARTÍSTICA", "accent")
+            ui.label("Guía de lo que suena y lo que no. El horario se arma en la Parrilla.", "muted")
+            ui.form("programas.campo", self._campos_linea(valores))
         else:
+            ui.form("programas.campo", self._campos_persona(d, valores))
             ui.label(PRIVACIDAD, "muted")
         ui.label("Rellena los campos y pulsa «Guardar»." if borrador is not None
                  else "Los cambios se guardan al salir de cada campo.", "muted")
@@ -172,7 +178,9 @@ class ProgramasPanel(sdk.Editor):
             return {"nombre": fila["nombre"], "rol": G.ROLES.get(fila["rol"], ""), "notas": fila["notas"] or ""}
         return {"nombre": fila["nombre"], "formato": fila["formato"] or "", "concepto": fila["concepto"] or "",
                 "estado": G.ESTADOS.get(fila["estado"], ""), "color": fila["color"] or "",
-                "responsable_id": self._opcion(d, d["persona_por_id"].get(fila["responsable_id"]) if fila["responsable_id"] else None)}
+                "responsable_id": self._opcion(d, d["persona_por_id"].get(fila["responsable_id"]) if fila["responsable_id"] else None),
+                "publico": fila["publico"] or "", "tono": fila["tono"] or "", "slogan": fila["slogan"] or "",
+                "suena": fila["suena"] or "", "evita": fila["evita"] or ""}
 
     def _campos_persona(self, d: dict, v: dict) -> list[dict]:
         return [_texto("nombre", "Nombre", v.get("nombre", ""), "Nombre de la persona"),
@@ -187,3 +195,16 @@ class ProgramasPanel(sdk.Editor):
                 _texto("concepto", "Concepto", v.get("concepto", ""), "Opcional: de qué trata el programa"),
                 _select("estado", "Estado", v.get("estado") or "(elige el estado)", ["(elige el estado)", *G.ESTADOS.values()]),
                 _select("responsable_id", "Responsable", v.get("responsable_id") or "(ninguno)", ["(ninguno)", *personas])]
+
+    @staticmethod
+    def _campos_identidad(v: dict) -> list[dict]:
+        return [_texto("publico", "Público", v.get("publico", ""), "Opcional: a quién le habla, por ejemplo Jóvenes del barrio"),
+                _texto("tono", "Tono", v.get("tono", ""), "Opcional: cómo se habla, por ejemplo Cercano y alegre"),
+                _texto("slogan", "Eslogan", v.get("slogan", ""), "Opcional: frase corta, hasta 200 letras")]
+
+    @staticmethod
+    def _campos_linea(v: dict) -> list[dict]:
+        # Deuda UI (uischema): «Qué suena» y «Qué se evita» (y otros textos largos) son input de una línea;
+        # convendría un kind:"textarea" de ~3 líneas en el uischema/front. Fuera del alcance de B3a.
+        return [_texto("suena", "Qué suena", v.get("suena", ""), "Opcional: géneros y artistas que sí van, por ejemplo Salsa y champeta"),
+                _texto("evita", "Qué se evita", v.get("evita", ""), "Opcional: géneros, letras o temas que no van")]

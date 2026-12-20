@@ -7,7 +7,8 @@ from ..panel import make_panel
 
 
 def register(host: sdk.Host) -> None:
-    from . import comercial, cotizaciones, cumplimiento, entidades, facturas, inventario, paneles   # import tardío: db importa este paquete antes que entities (como Programación)
+    from . import (comercial, cotizaciones, cumplimiento, derechos, entidades, facturas, inventario, paneles,
+                   reporte_musical, reporte_operacion, reporte_pauta)   # import tardío: db importa este paquete antes que entities (como Programación)
 
     sdk.register_editor(make_panel("produccion"))
     for entity in entidades.ALL:
@@ -24,3 +25,11 @@ def register(host: sdk.Host) -> None:
     sdk.register_editor(cotizaciones.CotizacionesPanel)
     facturas.register(host)                        # B1d: facturas ya emitidas, ligadas a un contrato (al final)
     sdk.register_editor(facturas.FacturasPanel)
+    derechos.register(host)                        # B2a: asistente «Derechos musicales» (al final; siembra los pasos)
+    sdk.register_editor(derechos.DerechosPanel)
+    reporte_musical.register(host)                 # B2b: reporte interno mensual de ejecución musical (solo lectura del historial)
+    sdk.register_editor(reporte_musical.ReporteMusicalPanel)
+    reporte_pauta.register(host)                   # B2d-1: reporte de pauta por cliente del mes (contratado vs emitido; solo lectura)
+    sdk.register_editor(reporte_pauta.ReportePautaPanel)
+    reporte_operacion.register(host)               # B2d-2: reporte de operación del mes (auditoría de todo lo emitido; solo lectura)
+    sdk.register_editor(reporte_operacion.ReporteOperacionPanel)

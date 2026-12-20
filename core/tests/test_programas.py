@@ -87,6 +87,29 @@ def test_migracion10_desde_v9_conserva_programas(tmp_path, monkeypatch):
     conn.close()
 
 
+def test_migracion23_desde_v22_agrega_identidad(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "MIGRATIONS", db.MIGRATIONS[:22])
+    conn = db.connect(tmp_path / "v22.db")
+    ahora = "2026-12-01T00:00:00Z"
+    conn.execute("INSERT INTO programa (nombre, nombre_norm, formato, created_at, updated_at, created_by, updated_by) "
+                 "VALUES ('El Jolgorio', 'el jolgorio', 'Rock', ?, ?, 'x', 'x')", (ahora, ahora))
+    conn.commit()
+    conn.close()
+    monkeypatch.undo()
+    conn = db.connect(tmp_path / "v22.db")
+    assert db.version(conn) == len(db.MIGRATIONS) >= 23
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(programa)")}
+    assert {"publico", "tono", "slogan", "suena", "evita"} <= cols
+    assert tuple(conn.execute("SELECT publico, tono, slogan, suena, evita FROM programa").fetchone()) == (None,) * 5
+    assert conn.execute("SELECT nombre FROM programa").fetchone()["nombre"] == "El Jolgorio"
+    esquema = conn.execute("SELECT sql FROM sqlite_master ORDER BY name").fetchall()
+    migraciones.m23_identidad_programa(conn)           # idempotente
+    assert conn.execute("SELECT sql FROM sqlite_master ORDER BY name").fetchall() == esquema
+    assert entities.check_declaration(conn, entidades.PROGRAMA) == []
+    assert entities.check_declaration(conn, entidades.PERSONA) == []    # B3a no toca PERSONA
+    conn.close()
+
+
 # --- comandos del panel ------------------------------------------------------------------------------------------------------
 NORMAL = ["programas.ver", "programas.cerrar", "programas.archivados"]
 DATOS = ["programas.campo", "programas.color", "programas.guardar", "programas.archivar", "programas.restaurar"]
@@ -136,9 +159,40 @@ def test_validaciones_del_programa(host):
     assert "color" not in host.state["programas.sel"]["borrador"]
     assert err(host, "programas.campo", estado="soñado") == "el estado debe ser idea, activo, pausado o finalizado"
     assert err(host, "programas.campo", responsable_id="Nadie") == "elige una persona activa como responsable"
-    assert "demasiado largo" in err(host, "programas.campo", concepto="x" * 2001)
+    assert "admite hasta 2000" in err(host, "programas.campo", concepto="x" * 2001)
     run(host, "programas.ver", entidad="programa")
     assert err(host, "programas.guardar") == "falta «nombre»"
+
+
+def test_identidad_y_linea_artistica_se_guardan(host):
+    run(host, "programas.ver", entidad="programa")
+    run(host, "programas.campo", nombre="El Jolgorio", publico="Jóvenes del barrio", tono="Cercano y alegre",
+        slogan="La fiesta suena aquí", suena="Salsa, champeta y crossover", evita="Reguetón explícito y política")
+    pid = run(host, "programas.guardar")
+    fila = host.entities.get("programa", pid)
+    assert (fila["publico"], fila["tono"], fila["slogan"], fila["suena"], fila["evita"]) == \
+        ("Jóvenes del barrio", "Cercano y alegre", "La fiesta suena aquí", "Salsa, champeta y crossover",
+         "Reguetón explícito y política")
+    run(host, "programas.ver", entidad="programa", id=pid)
+    run(host, "programas.campo", tono="Serio y reflexivo")          # editar un campo nuevo a secas
+    assert host.entities.get("programa", pid)["tono"] == "Serio y reflexivo"
+    # Los campos nuevos salen en el formulario de la ficha (identidad y línea artística), agrupados.
+    nodos = panel(host, "Programas")
+    claves = [f["key"] for n in nodos if n["t"] == "form" for f in n["fields"]]
+    assert {"publico", "tono", "slogan", "suena", "evita"} <= set(claves)
+    assert {"IDENTIDAD", "LÍNEA ARTÍSTICA"} <= {n.get("text") for n in nodos if n["t"] == "label"}
+
+
+def test_max_len_de_identidad_se_valida(host):
+    # Borrador: el eslogan (200) también falla al salir del campo, no solo al guardar.
+    run(host, "programas.ver", entidad="programa")
+    assert "admite hasta 200 caracteres" in err(host, "programas.campo", slogan="x" * 201)
+    run(host, "programas.campo", nombre="Programa Largo")
+    pid = run(host, "programas.guardar")
+    run(host, "programas.ver", entidad="programa", id=pid)
+    assert "admite hasta 200 caracteres" in err(host, "programas.campo", slogan="x" * 201)
+    assert "admite hasta 2000" in err(host, "programas.campo", publico="x" * 2001)
+    assert host.entities.get("programa", pid)["slogan"] is None
 
 
 def test_responsables_con_el_mismo_nombre_se_distinguen(host):

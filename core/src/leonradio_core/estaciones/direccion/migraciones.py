@@ -21,3 +21,18 @@ def m10_color_programa(conn: sqlite3.Connection) -> None:
     """Color elegido para el programa (clave de la paleta del núcleo; NULL = automático). Solo agrega una columna."""
     if "color" not in {r["name"] for r in conn.execute("PRAGMA table_info(programa)")}:
         conn.execute("ALTER TABLE programa ADD COLUMN color TEXT")
+
+
+def m23_identidad_programa(conn: sqlite3.Connection) -> None:
+    """Identidad y línea artística del programa (B3a): público, tono, eslogan, qué suena y qué se evita. Solo agrega columnas."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(programa)")}
+    if "publico" not in cols:
+        conn.execute("ALTER TABLE programa ADD COLUMN publico TEXT")
+    if "tono" not in cols:
+        conn.execute("ALTER TABLE programa ADD COLUMN tono TEXT")
+    if "slogan" not in cols:
+        conn.execute("ALTER TABLE programa ADD COLUMN slogan TEXT")
+    if "suena" not in cols:
+        conn.execute("ALTER TABLE programa ADD COLUMN suena TEXT")
+    if "evita" not in cols:
+        conn.execute("ALTER TABLE programa ADD COLUMN evita TEXT")
