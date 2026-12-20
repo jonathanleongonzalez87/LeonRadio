@@ -12,6 +12,8 @@ set "PORT=8765"
 if defined LEONRADIO_PORT set "PORT=%LEONRADIO_PORT%"
 set "VENV=%LOCALAPPDATA%\LeonRadio\venv"
 set "LIB=%~1"
+rem Sin argumento: la variable LEONRADIO_LIB (setx LEONRADIO_LIB "E:\mi-biblioteca"), o la carpeta junto al programa.
+if "%LIB%"=="" if defined LEONRADIO_LIB set "LIB=%LEONRADIO_LIB%"
 if "%LIB%"=="" set "LIB=%~dp0..\Rockland Radio"
 rem Sin carpeta de la emisora junto al programa, usa el audio de prueba incluido (jingles, pisadores y separadores).
 if not exist "%LIB%\" set "LIB=%~dp0datos-de-prueba\Rockland Radio"
