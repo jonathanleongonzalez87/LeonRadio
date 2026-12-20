@@ -7,7 +7,7 @@ Fuente: «Arquitectura Leon Radio» (Referentes). Hasta que se asignen usuarios 
 | Estación | Alcance | Prioridad | Estado | Desarrolla | Tareas (ROADMAP) |
 |---|---|---|---|---|---|
 | **Al Aire** | Mi programa, escaleta, guiones, invitados, controles de emisión, comunicación interna, participación de la audiencia | 1 · en desarrollo | Emisión, listas, botonera, streaming, monitores y preferencias de audio hechos | Dueño del proyecto | S2–S4, A8, B6, C3, C4 |
-| **Programación** | Parrilla, librería musical, artistas, álbumes, géneros, categorías, fórmulas, rotaciones, automatización y continuidad | 2 · alta | Biblioteca y escaneo básicos; parrilla, relojes y categorías con panel «Parrilla» (A4a) | Dueño del proyecto | A1–A5, A7 |
+| **Programación** | Parrilla, librería musical, artistas, álbumes, géneros, categorías, fórmulas, rotaciones, automatización y continuidad | 2 · alta | Biblioteca y escaneo básicos; parrilla, relojes y categorías con panel «Parrilla» (A4a); «Generar cola» con reglas de no repetir canción y artista (minutos configurables) | Dueño del proyecto | A1–A5, A7 |
 | **Producción** | Presupuestos, inventario, mantenimiento, contratos, patrocinios, pauta, facturación, cronogramas, informes y administración | 3 · media | En construcción: panel «Comercial» (clientes, contratos y pauta, A6a) | @contactocergroup-art | A6, B1, B2 |
 | **Dirección** | Identidad de programas, línea artística, formatos, proyectos creativos, guías de estilo, dirección de talento, estrategia transmedia | 4 · media | Panel «Programas» (programas con color, formato, estado y responsable, y personas) | @contactocergroup-art | B3a–B3c |
 
@@ -47,3 +47,7 @@ Algunos paneles sirven a varias estaciones. Se mantienen una sola vez y cada est
 
 ## Usuarios, roles y permisos (más adelante)
 Un director podrá consultar Programación y Al Aire sin tener una segunda copia de los datos: el acceso lo definen los **permisos**, no la estación. Hasta la tarea A9 (antes S7, pospuesta) no hay usuarios ni roles: todas las estaciones tienen acceso total para poder probarlo todo.
+
+## Notas del generador de cola (no repetir)
+- Con «canción = 0» el Top ya no omite una posición repetida. La siembra usa el historial `playlog`, NO la cola ya cargada en la Emisión (deuda A5).
+- Sobre ~20.000 canciones conviene indexar las candidatas libres (hoy, con todas bloqueadas, cada elección recorre la lista).
