@@ -11,9 +11,11 @@ from __future__ import annotations
 import random
 import re
 import secrets
+import sqlite3
 import threading
 import time
-from datetime import date, datetime, timedelta
+import unicodedata
+from datetime import date, datetime, timedelta, timezone
 
 from ... import sdk
 from ...engine import files
@@ -28,6 +30,8 @@ DIAS_CORTOS = ("lun", "mar", "mié", "jue", "vie", "sáb", "dom")
 HORA = re.compile(r"^([01]\d|2[0-3]):00$")
 SIN_PROPUESTA = "no hay propuesta: pulsa «Proponer»"
 RESERVADOS = ("Tanda", "Nota", "Marcador")      # filas que reservan tiempo sin audio propio
+MAX_MINUTOS = 24 * 60                              # tope de las reglas de «no repetir»
+REGLAS = {"cancion_min": ("no_repetir_cancion_min", 120), "artista_min": ("no_repetir_artista_min", 60)}   # clave -> (fila, defecto)
 TIPO_FILA = {"musica": "Música", "biblioteca": "Pieza", "hueco": "Tanda", "nota": "Nota", "marcador": "Marcador"}
 
 
@@ -64,13 +68,63 @@ def _horas_validas(horas) -> int:
     return horas
 
 
+def reglas_de(host) -> dict[str, int]:
+    """Los minutos de «no repetir» vigentes: `{"cancion_min", "artista_min"}`. Sin fila (o con la base ilegible) rigen los defectos."""
+    r = {k: d for k, (_, d) in REGLAS.items()}
+    try:
+        with host.db_lock:
+            filas = dict(host.db.execute("SELECT clave, valor FROM ajuste_programacion").fetchall())
+    except sqlite3.Error:
+        sdk.log.exception("no se pudieron leer las reglas de repetición")
+        return r
+    for k, (fila, _) in REGLAS.items():
+        if isinstance(filas.get(fila), int) and 0 <= filas[fila] <= MAX_MINUTOS:
+            r[k] = filas[fila]
+    return r
+
+
+def _minutos_validos(valor) -> int:
+    if isinstance(valor, str):
+        t = valor.strip()
+        if not t:
+            raise ValueError("escribe 0 si quieres desactivar la regla")
+        if len(t) <= 6 and t.isascii() and t.isdecimal():
+            valor = int(t)
+    if isinstance(valor, float) and valor.is_integer():
+        valor = int(valor)
+    if isinstance(valor, bool) or not isinstance(valor, int) or not 0 <= valor <= MAX_MINUTOS:
+        raise ValueError(f"escribe los minutos con un número entero de 0 a {MAX_MINUTOS} (0 = sin restricción)")
+    return valor
+
+
+def _claves_artista(artist, artista_id) -> frozenset:
+    """Quién es el artista de una pieza: su `artista_id` y cada nombre del texto (una colaboración «A/B/C» cuenta como A, B y C)."""
+    claves = {" ".join(unicodedata.normalize("NFC", p).casefold().split()) for p in (artist or "").split("/")}
+    claves.discard("")
+    if artista_id is not None:
+        claves.add(f"#{artista_id}")
+    return frozenset(claves)
+
+
+def _utc(ts: float) -> str:
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
 class _Armado:
     """Lo que `proponer` lee y reparte: cachés de la llamada (una consulta de candidatas por `kind` + categoría) y las piezas ya usadas."""
 
     def __init__(self, host, semilla: int) -> None:
         self.host, self.reg = host, host.entities
         self.rng = random.Random(semilla)
+        self.reglas = reglas_de(host)
+        self.t = 0.0                               # línea de tiempo PLANEADA (segundos epoch) del espacio que se está armando
+        self.t_espacio = 0.0                       # dónde empieza el espacio que se está armando
+        self.r = self.r_espacio = 0.0              # reloj REAL de la cola: suma de lo que dura de verdad lo armado (no vuelve a la hora en punto)
+        self.ult_cancion: dict[int, tuple] = {}    # pieza -> (reloj planeado, reloj real) de su última vez (historial + propuesta)
+        self.ult_artista: dict[str, tuple] = {}    # artista -> ídem
+        self._artistas: dict[int, frozenset] = {}  # pieza -> sus claves de artista
         self.usadas: set[int] = set()
+        self.ultima: dict[str, int] = {}           # kind -> última pieza puesta (para no repetirla seguida al reutilizar)
         self._momentos: dict = {}
         self._categorias: dict = {}
         self._candidatas_cache: dict = {}
@@ -126,8 +180,10 @@ class _Armado:
             cond, params = dimensiones.condicion_sql(criterios)
             with self.host.db_lock:
                 filas = self.host.db.execute(
-                    "SELECT id, duration_ms FROM assets WHERE status = 'active' AND kind = ? AND duration_ms > 0"
+                    "SELECT id, duration_ms, artist, artista_id FROM assets WHERE status = 'active' AND kind = ? AND duration_ms > 0"
                     + (f" AND {cond}" if cond else "") + " ORDER BY id", [kind, *params]).fetchall()
+            if kind == "music":
+                self._artistas.update({f[0]: _claves_artista(f[2], f[3]) for f in filas if f[0] not in self._artistas})
             self._candidatas_cache[clave] = ([f[0] for f in filas], {f[0]: f[1] for f in filas})
         return self._candidatas_cache[clave]
 
@@ -139,8 +195,9 @@ class _Armado:
             if ids:
                 with self.host.db_lock:
                     filas = self.host.db.execute(
-                        "SELECT id, duration_ms FROM assets WHERE status = 'active' AND kind = 'music' AND duration_ms > 0 "
-                        f"AND id IN ({', '.join('?' * len(ids))})", ids).fetchall()
+                        "SELECT id, duration_ms, artist, artista_id FROM assets WHERE status = 'active' AND kind = 'music' "
+                        f"AND duration_ms > 0 AND id IN ({', '.join('?' * len(ids))})", ids).fetchall()
+            self._artistas.update({f[0]: _claves_artista(f[2], f[3]) for f in filas if f[0] not in self._artistas})
             reloj["top"] = {f[0]: f[1] for f in filas}
         return reloj["top"]
 
@@ -154,6 +211,74 @@ class _Armado:
                 return a
         libres = [a for a in ids if a not in self.usadas]
         return self.rng.choice(libres) if libres else None
+
+    # -- no repetir música (ventanas en minutos; 0 = sin restricción) ----------------------------------------------------
+    def sembrar(self, inicio: datetime) -> None:
+        """Anota lo que YA sonó antes de `inicio` (historial `playlog`, hora en UTC) hasta la mayor ventana. Sin historial legible, sigue."""
+        ventana = max(self.reglas.values()) * 60
+        if not ventana:
+            return
+        t0 = inicio.timestamp()
+        try:
+            with self.host.db_lock:
+                filas = self.host.db.execute(
+                    "SELECT p.started_at, p.artist, a.artist, a.artista_id, p.asset_id FROM playlog p "
+                    "LEFT JOIN assets a ON a.id = p.asset_id WHERE p.kind = 'music' AND p.file_type = 'audio' "
+                    "AND p.status IN ('completed', 'interrupted') AND p.started_at >= ? AND p.started_at < ? ORDER BY p.started_at",
+                    [_utc(t0 - ventana), _utc(t0)]).fetchall()
+        except sqlite3.Error:
+            sdk.log.exception("no se pudo leer el historial para no repetir música")
+            return
+        for ini, artista_log, artista_pieza, artista_id, asset_id in filas:
+            try:
+                t = datetime.fromisoformat(ini).timestamp()
+            except ValueError:
+                continue
+            if asset_id is not None:
+                self.ult_cancion[asset_id] = (t, t)
+            for k in _claves_artista(artista_pieza or artista_log, artista_id):
+                self.ult_artista[k] = (t, t)
+
+    def _libre(self, ultima: tuple | None, minutos: int) -> bool:
+        """Han pasado `minutos` en el reloj planeado Y en el real (la cola corre seguida: una hora corta adelanta las siguientes)."""
+        return not minutos or ultima is None or (self.t - ultima[0] >= minutos * 60 and self.r - ultima[1] >= minutos * 60)
+
+    def cancion_libre(self, aid: int) -> bool:
+        return self._libre(self.ult_cancion.get(aid), self.reglas["cancion_min"])
+
+    def artista_libre(self, aid: int) -> bool:
+        return all(self._libre(self.ult_artista.get(k), self.reglas["artista_min"]) for k in self._artistas.get(aid, ()))
+
+    def sonar(self, aid: int) -> None:
+        """La pieza suena en `self.t` / `self.r`: queda anotada para las ventanas."""
+        self.ult_cancion[aid] = (self.t, self.r)
+        for k in self._artistas.get(aid, ()):
+            self.ult_artista[k] = (self.t, self.r)
+
+    def elegir_musica(self, ids: list[int]) -> tuple[int | None, bool]:
+        """`(pieza, artista_repetido)`: respeta las dos ventanas; si no queda ninguna, relaja la del artista (nunca la de la canción)."""
+        if not ids:
+            return None, False
+        for _ in range(8):
+            a = ids[self.rng.randrange(len(ids))]
+            if self.cancion_libre(a) and self.artista_libre(a):
+                return a, False
+        libres, buenas = [], []
+        for a in ids:
+            if self.cancion_libre(a):
+                libres.append(a)
+                if self.artista_libre(a):
+                    buenas.append(a)
+        if buenas:
+            return self.rng.choice(buenas), False
+        return (self.rng.choice(libres), True) if libres else (None, False)
+
+    def reutilizar(self, ids: list[int], kind: str) -> int | None:
+        """Pisadores, separadores, jingles…: cuando ya se usaron todos, se reutiliza uno (no el último de ese tipo, si hay otro)."""
+        if not ids:
+            return None
+        otros = [a for a in ids if a != self.ultima.get(kind)] or ids
+        return self.rng.choice(otros)
 
     # -- salida ----------------------------------------------------------------------------------------------------------
     def agregar(self, hora: str, tipo: str, titulo: str, espacio: str, duracion_s: float, en_cola: bool,
@@ -201,8 +326,9 @@ def _cancion(entrada: dict, formula: dict | None, k0: int, i: int) -> dict:
     return {"categoria_id": None, "origen": None, "posicion": None, "pieza_id": None}
 
 
-def _musica(a: _Armado, hora: str, slot: dict, nombre_slot: str, donde: str, entrada: dict, reloj: dict, k0: int) -> None:
-    """Llena el bloque canción por canción con la duración REAL y se detiene en la que deja la suma más cerca del objetivo."""
+def _musica(a: _Armado, hora: str, slot: dict, nombre_slot: str, donde: str, entrada: dict, reloj: dict, k0: int) -> float:
+    """Llena el bloque canción por canción con la duración REAL y se detiene en la que deja la suma más cerca del objetivo.
+    Respeta las ventanas de «no repetir» en la línea de tiempo planeada; devuelve los segundos de música elegidos."""
     formula = reloj["plano"]["formula"]
     propio = entrada["canciones"][0]["origen"] == "espacio"
     top = bool(formula and formula["tipo"] == "top" and not propio)
@@ -215,6 +341,8 @@ def _musica(a: _Armado, hora: str, slot: dict, nombre_slot: str, donde: str, ent
             break
         c = _cancion(entrada, formula, k0, i)
         i += 1
+        a.t = a.t_espacio + total / 1000                 # cuándo empezaría esta canción (reloj planeado y reloj real)
+        a.r = a.r_espacio + total / 1000
         if top:
             if c["posicion"] is None:
                 a.avisar(f"el Top cubre solo {formula['ranking']['tamano']} de las {max(len(entrada['canciones']), i)} "
@@ -225,8 +353,9 @@ def _musica(a: _Armado, hora: str, slot: dict, nombre_slot: str, donde: str, ent
             if dur is None:
                 a.avisar(f"la posición {c['posicion']} del ranking «{reloj['ranking']}» no tiene una canción disponible")
                 continue
-            if pid in a.usadas:
-                a.avisar(f"la posición {c['posicion']} del ranking «{reloj['ranking']}» ya está en la propuesta: se omite")
+            if not a.cancion_libre(pid):
+                a.avisar(f"la posición {c['posicion']} del ranking «{reloj['ranking']}» ya sonó hace menos de "
+                         f"{a.reglas['cancion_min']} min: se omite")
                 continue
             aid = pid
         else:
@@ -234,7 +363,11 @@ def _musica(a: _Armado, hora: str, slot: dict, nombre_slot: str, donde: str, ent
             if c["categoria_id"] is not None:
                 cat_nombre, criterios = a.categoria(c["categoria_id"])
             ids, durs = a.candidatas("music", criterios)
-            aid = a.elegir(ids)
+            aid, artista_repetido = a.elegir_musica(ids)
+            if aid is None and ids:                  # hay piezas, pero las reglas de «no repetir» las dejan fuera: un solo aviso
+                a.avisar(f"las reglas de no repetir (canción {a.reglas['cancion_min']} min, artista {a.reglas['artista_min']} min) "
+                         "dejan espacios sin piezas: baja los minutos o agrega música")
+                break
             if aid is None:
                 etiqueta = f" «{cat_nombre}»" if c["categoria_id"] is not None else ""
                 if elegidas:
@@ -245,11 +378,15 @@ def _musica(a: _Armado, hora: str, slot: dict, nombre_slot: str, donde: str, ent
             dur = durs[aid]
         if elegidas and total + dur > objetivo and total + dur - objetivo > objetivo - total:
             break                                    # esta canción dejaría la suma más lejos del objetivo que la actual
+        if not top and artista_repetido:
+            a.avisar(f"se repite un artista antes de {a.reglas['artista_min']} min por falta de piezas en {donde}")
         elegidas.append(aid)
         a.usadas.add(aid)
+        a.sonar(aid)
         total += dur
     for aid in elegidas:
         a.agregar(hora, "Música", "", nombre_slot, 0, True, aid=aid)
+    return total / 1000
 
 
 def _espacio(a: _Armado, hora: str, reloj: dict, idx: int, slot: dict, entradas: dict, k0: int) -> None:
@@ -260,14 +397,21 @@ def _espacio(a: _Armado, hora: str, reloj: dict, idx: int, slot: dict, entradas:
     obj = slot["duracion_obj_s"] or 0
     protegido = bool(momento and momento["protegido"])
     params = {"duracion_obj_s": obj, "momento_id": slot["momento_id"]}
+    a.t_espacio, a.r_espacio = a.t, a.r
+    avance, avance_real = obj, obj
     if comp == "musica":
-        _musica(a, hora, slot, nombre_slot, donde, entradas[slot["id"]], reloj, k0)
+        avance_real = _musica(a, hora, slot, nombre_slot, donde, entradas[slot["id"]], reloj, k0)
+        avance = max(obj, avance_real)
     elif comp == "biblioteca":
-        ids, _ = a.candidatas(kind, [])
+        ids, durs = a.candidatas(kind, [])
         aid = a.elegir(ids)
+        if aid is None and not protegido:           # sin piezas libres: se reutiliza una (una cuña protegida no se repite)
+            aid = a.reutilizar(ids, kind)
         if aid is not None:
             a.usadas.add(aid)
+            a.ultima[kind] = aid
             a.agregar(hora, TIPO_FILA["biblioteca"], "", nombre_slot, 0, True, aid=aid, protegido=protegido)
+            avance_real = durs[aid] / 1000
         elif protegido:
             titulo = f"FALTA: {momento['nombre']} (sin piezas)"
             a.avisar(f"{titulo}: {donde}; no hay piezas de tipo «{kind}»", protegido=True)
@@ -287,6 +431,9 @@ def _espacio(a: _Armado, hora: str, reloj: dict, idx: int, slot: dict, entradas:
                   protegido=protegido)
     else:                                            # marcador: ocupa su tiempo pero no entra a la cola
         a.agregar(hora, TIPO_FILA["marcador"], nombre_slot, nombre_slot, obj, False)
+        avance_real = 0                              # no entra a la cola: no corre el reloj real
+    a.r = a.r_espacio + avance_real
+    a.t = a.t_espacio + avance                       # el siguiente espacio empieza donde termina este
 
 
 def proponer(host, cuando: datetime, horas: int = 1, semilla: int | None = None) -> dict:
@@ -299,12 +446,15 @@ def proponer(host, cuando: datetime, horas: int = 1, semilla: int | None = None)
         raise ValueError("la semilla debe ser un entero entre 0 y 4294967295")
     inicio = _hora_en_punto(_local(host, cuando))
     a = _Armado(host, semilla)
+    a.r = inicio.timestamp()
+    a.sembrar(inicio)
     reg = host.entities
     bloques: set = set()
     resumen_horas: list[dict] = []
     for n in range(horas):
         h = inicio + timedelta(hours=n)
         hh = h.strftime("%H:%M")
+        a.t = max(h.timestamp(), a.t)                # la hora empieza en su hora en punto, o cuando acabó la anterior si se pasó
         hora = {"inicio": h, "fin": h + timedelta(hours=1), "celda": {"reloj": None, "programa": None}, "planeado_s": 0,
                 "reloj": None}
         resumen_horas.append(hora)
@@ -459,6 +609,20 @@ def register(host: sdk.Host) -> None:
         nuevo = {k: _validar(host, k, v) for k, v in valores.items()}
         host.set_state("generador.borrador", {**borrador_de(host), **nuevo})
 
+    def reglas(ctx, cancion_min=None, artista_min=None) -> dict:
+        """Guarda los minutos de «no repetir» (0 = sin restricción). Solo escribe la tabla de ajustes; no hay borrado."""
+        pedido = {k: _minutos_validos(v) for k, v in (("cancion_min", cancion_min), ("artista_min", artista_min)) if v is not None}
+        if not pedido:
+            raise ValueError("no hay nada que guardar")
+        ahora = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        with host.db_lock:
+            for k, v in pedido.items():
+                host.db.execute("INSERT INTO ajuste_programacion (clave, valor, updated_at) VALUES (?,?,?) "
+                                "ON CONFLICT(clave) DO UPDATE SET valor = excluded.valor, updated_at = excluded.updated_at",
+                                (REGLAS[k][0], v, ahora))
+            host.db.commit()
+        return reglas_de(host)
+
     def hacer_propuesta(ctx, dia=None, hora=None, horas=None) -> dict:
         pedido = {k: v for k, v in (("dia", dia), ("hora", hora), ("horas", horas)) if v is not None}
         b = {**borrador_de(host), **{k: _validar(host, k, v) for k, v in pedido.items()}}
@@ -524,5 +688,6 @@ def register(host: sdk.Host) -> None:
 
     host.register_command("generador.campo", campo)
     host.register_command("generador.proponer", hacer_propuesta)
+    host.register_command("generador.reglas", reglas, risk="datos")
     host.register_command("generador.descartar", descartar)
     host.register_command("generador.cargar", cargar, risk="emision")

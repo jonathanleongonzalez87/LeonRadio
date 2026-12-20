@@ -339,3 +339,10 @@ def m21_derechos(conn: sqlite3.Connection) -> None:
     for tabla, columna in (("assets", "label"), ("assets", "rights_notes"), ("playlog", "label")):
         if columna not in {r["name"] for r in conn.execute(f"PRAGMA table_info({tabla})")}:
             conn.execute(f"ALTER TABLE {tabla} ADD COLUMN {columna} TEXT")
+
+
+def m24_ajustes_programacion(conn: sqlite3.Connection) -> None:
+    """Ajustes de Programación (clave → número entero), p. ej. los minutos de «no repetir» del generador. Solo esquema y VACÍA:
+    sin fila manda el valor por defecto del código; solo Programación escribe aquí."""
+    conn.execute("""CREATE TABLE IF NOT EXISTS ajuste_programacion (
+        clave TEXT PRIMARY KEY, valor INTEGER NOT NULL, updated_at TEXT NOT NULL)""")
