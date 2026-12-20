@@ -1,6 +1,6 @@
 """Panel «Generar cola» (A4b): elegir día, hora y cantidad de horas, ver la propuesta y agregarla al final de la Emisión.
 
-Solo selects y botones (sin campos de texto: el panel se redibuja seguido). Lee solo de `ctx.state`: el resumen que deja
+Selects y botones, más dos campos de minutos (texto: así un campo vacío no se guarda como 0) de «Reglas de repetición» (el redibujado espera mientras se escribe en un campo). Lee solo de `ctx.state`: el resumen que deja
 `generador.proponer`, que no trae rutas ni claves de archivo.
 """
 
@@ -52,6 +52,13 @@ class GeneradorPanel(sdk.Editor):
             _select("dia", "Día", b["dia"], [{"label": etiqueta, "value": iso} for iso, etiqueta in dias]),
             _select("hora", "Desde las", b["hora"], HORAS),
             _select("horas", "Cuántas horas", str(b["horas"]), [{"label": str(n), "value": str(n)} for n in range(1, generador.MAX_HORAS + 1)])])
+        ui.label("Reglas de repetición", "title")
+        r = generador.reglas_de(host)
+        ui.form("generador.reglas", [
+            {"key": "cancion_min", "label": "Canción: minutos sin repetir", "kind": "text", "value": r["cancion_min"]},
+            {"key": "artista_min", "label": "Artista: minutos sin repetir", "kind": "text", "value": r["artista_min"]}])
+        ui.label(f"Una canción no vuelve a sonar hasta pasados {r['cancion_min']} min y un artista, hasta pasados {r['artista_min']} min. "
+                 "Con 0 no hay restricción. Se guarda al salir del campo y rige desde la próxima propuesta.", "muted")
         if not prop and ctx.state.get("generador.ultimo"):
             ui.label(ctx.state["generador.ultimo"], "muted")
         with ui.row():

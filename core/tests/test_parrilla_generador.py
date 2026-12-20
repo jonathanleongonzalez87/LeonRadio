@@ -1,13 +1,14 @@
 """A4b: generador de la cola desde la parrilla. `:memory:` o `tmp_path`, datos inventados, `Playout` sobre salida nula (nada suena)."""
 
 import json
+import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
 
-from leonradio_core import builtin, estaciones, sdk
+from leonradio_core import builtin, db, estaciones, sdk
 from leonradio_core.engine.output import NullOutput
 from leonradio_core.estaciones.programacion import generador, parrilla
 from leonradio_core.estaciones.programacion.panel_generador import GeneradorPanel
@@ -333,7 +334,7 @@ def test_no_repite_piezas_entre_espacios_ni_horas(host):
     pieza(host, "Pieza 002", 200)
     p = generador.proponer(host, cuando(9), 1, semilla=4)
     assert sorted(ids_de(p)) == [1, 2] and len(ids_de(p)) == len(set(ids_de(p)))
-    assert any(a.startswith("sin piezas para música") for a in p["avisos"])
+    assert any(a.startswith("las reglas de no repetir") for a in p["avisos"])
     for n in range(10):
         pieza(host, f"Pieza {n + 10}", 200)
     p = generador.proponer(host, cuando(9), 2, semilla=4)                                  # 6 espacios en 2 horas, 12 piezas
@@ -425,7 +426,7 @@ def test_diez_mil_piezas_cuatro_horas(host):
     r, _ = reloj(host, "Reloj Rock Uno", *espacios, formula_id=f)
     asignar(host, d, r)
     asignar(host, d, r, franja="Tarde")
-    filas = [(f"demo://m/{n}", "music", f"Pieza {n:05d}", "Artista Uno", 200000, "80s" if n % 2 else "90s") for n in range(10000)]
+    filas = [(f"demo://m/{n}", "music", f"Pieza {n:05d}", f"Artista {n % 500}", 200000, "80s" if n % 2 else "90s") for n in range(10000)]
     filas += [(f"demo://j/{n}", "jingle", f"Jingle {n}", None, 8000, None) for n in range(60)]
     filas += [(f"demo://p/{n}", "pisador", f"Pisador {n}", None, 5000, None) for n in range(60)]
     host.db.executemany("INSERT INTO assets (path, kind, title, artist, duration_ms, decade) VALUES (?,?,?,?,?,?)", filas)
@@ -465,7 +466,7 @@ def test_diez_mil_piezas_cuatro_horas(host):
 def test_riesgo_de_los_comandos_generador(host):
     riesgos = {k: v for k, v in host.command_risk.items() if k.startswith("generador.")}
     assert riesgos == {"generador.campo": "normal", "generador.proponer": "normal", "generador.descartar": "normal",
-                       "generador.cargar": "emision"}
+                       "generador.cargar": "emision", "generador.reglas": "datos"}
     assert host.command_risk["generador.cargar"] == "emision"
 
 
@@ -706,3 +707,226 @@ def test_cargar_rechaza_si_la_biblioteca_cambio_y_confirma(host):
     assert any(x.startswith("Se agregaron") for x in textos(dibujar(host)))
     run(host, "generador.proponer", dia="2026-12-07", hora="09:00", horas=1)
     assert not host.state["generador.ultimo"]
+
+
+# --- 9. pisadores y jingles se reutilizan cuando se acaban ---------------------------------------------------------------------
+def test_pisadores_se_reutilizan_sin_avisar_y_sin_repetir_seguidos(host):
+    d = parrilla_basica(host)
+    r, _ = reloj(host, "Reloj Rock Uno", *[dict(tipo="pisador", duracion_obj_s=8)] * 5)
+    asignar(host, d, r)
+    for n in range(2):
+        pieza(host, f"Pisa {n}", 8, kind="pisador")
+    p = generador.proponer(host, cuando(9), 1, semilla=2)
+    assert not [a for a in p["avisos"] if a.startswith("sin piezas")]
+    seguidos = ids_de(p)
+    assert len(seguidos) == 5 and all(a != b for a, b in zip(seguidos, seguidos[1:]))
+
+
+def test_sin_ninguna_pieza_de_ese_tipo_sigue_avisando(host):
+    d = parrilla_basica(host)
+    r, _ = reloj(host, "Reloj Rock Uno", dict(tipo="pisador", duracion_obj_s=8))
+    asignar(host, d, r)
+    p = generador.proponer(host, cuando(9), 1, semilla=2)
+    assert any(a.startswith("sin piezas para Pisador") for a in p["avisos"])
+
+
+# --- 10. no repetir música: ventanas de canción y de artista -------------------------------------------------------------------
+def reloj_musica(host, n_espacios, seg=1800):
+    d = parrilla_basica(host)
+    r, _ = reloj(host, "Reloj Rock Uno", *[dict(tipo="musica", duracion_obj_s=seg)] * n_espacios)
+    asignar(host, d, r)
+
+
+def musica(p):
+    return [(f["titulo"], f["artista"]) for h in p["horas"] for f in h["filas"] if f["tipo"] == "Música"]
+
+
+def regla(host, **kw):
+    run(host, "generador.reglas", **kw)
+
+
+def sonar_en(host, titulo, cuando_utc, artist="Artista Uno", status="completed"):
+    aid = host.db.execute("SELECT id FROM assets WHERE title = ?", (titulo,)).fetchone()[0]
+    host.db.execute("INSERT INTO playlog (station, started_at, asset_id, kind, title, artist, status) VALUES ('x',?,?,'music',?,?,?)",
+                    (cuando_utc.strftime("%Y-%m-%dT%H:%M:%S.000Z"), aid, titulo, artist, status))
+    host.db.commit()
+
+
+def test_reglas_por_defecto_validacion_y_cero(host):
+    assert generador.reglas_de(host) == {"cancion_min": 120, "artista_min": 60}
+    assert run(host, "generador.reglas", cancion_min=90) == {"cancion_min": 90, "artista_min": 60}
+    assert run(host, "generador.reglas", artista_min="30", cancion_min=0) == {"cancion_min": 0, "artista_min": 30}
+    assert generador.reglas_de(host) == {"cancion_min": 0, "artista_min": 30}               # persistió en la base
+    for malo in (-1, 1441, 2.5, "x", True, "9" * 5000, "²", "٣", None):
+        if malo is None:
+            assert err(host, "generador.reglas") == "no hay nada que guardar"
+            continue
+        assert "número entero de 0 a 1440" in err(host, "generador.reglas", cancion_min=malo)
+    assert generador.reglas_de(host) == {"cancion_min": 0, "artista_min": 30}
+    assert host.db.execute("SELECT COUNT(*) FROM ajuste_programacion").fetchone()[0] == 2
+
+
+def test_ventana_de_cancion_en_la_propuesta(host):
+    reloj_musica(host, 4)                                                       # 4 espacios de 30 min: el reloj dura 2 h
+    for n in range(4):
+        pieza(host, f"Pieza {n}", 1800, artist=f"Grupo {n}")
+    regla(host, cancion_min=120, artista_min=0)
+    p = generador.proponer(host, cuando(9), 1, semilla=3)
+    ts = [t for t, _ in musica(p)]
+    assert len(set(ts)) == 4 and not [a for a in p["avisos"] if "sin piezas" in a or "no hay más" in a or "las reglas de no repetir" in a]
+    p = generador.proponer(host, cuando(9), 2, semilla=3)                       # la 2.ª hora empieza a las 11:00 (cuando acabó la 1.ª)
+    ts2 = [t for t, _ in musica(p)]
+    assert len(ts2) == 8 and ts2[4:] == ts2[:4]                                 # justo a las 2 h cada canción puede volver
+    assert not [a for a in p["avisos"] if "sin piezas" in a or "no hay más" in a or "las reglas de no repetir" in a]
+    regla(host, cancion_min=121)
+    p = generador.proponer(host, cuando(9), 2, semilla=3)
+    assert len(musica(p)) == 4 and any(a.startswith("las reglas de no repetir") for a in p["avisos"])      # a las 11:00 falta 1 min; el reloj real no avanza
+    regla(host, cancion_min=0, artista_min=0)                                    # 0 = sin restricción
+    host.db.execute("UPDATE assets SET status = 'retired' WHERE title <> 'Pieza 0'")
+    host.db.commit()
+    assert [t for t, _ in musica(generador.proponer(host, cuando(9), 1, semilla=3))] == ["Pieza 0"] * 4
+
+
+def test_ventana_exacta_de_cancion(host):
+    reloj_musica(host, 2)                                                       # 2 canciones de 30 min en la hora
+    pieza(host, "Sola", 1800)
+    regla(host, cancion_min=30, artista_min=0)
+    assert [t for t, _ in musica(generador.proponer(host, cuando(9), 1, semilla=1))] == ["Sola", "Sola"]      # 30 min >= 30
+    regla(host, cancion_min=31)
+    p = generador.proponer(host, cuando(9), 1, semilla=1)
+    assert [t for t, _ in musica(p)] == ["Sola"] and any(a.startswith("las reglas de no repetir") for a in p["avisos"])
+
+
+def test_ventana_de_artista_y_colaboracion(host):
+    reloj_musica(host, 4)                                                       # 4 canciones, una cada 30 min
+    pieza(host, "A solo", 1800, artist="Los Aaa")
+    pieza(host, "A con B", 1800, artist="Los Aaa / Los Bbb")
+    pieza(host, "B solo", 1800, artist="  LOS   BBB ")
+    pieza(host, "C solo", 1800, artist="Los Ccc")
+    regla(host, cancion_min=0, artista_min=60)
+    for semilla in range(15):
+        p = generador.proponer(host, cuando(9), 1, semilla=semilla)
+        m = musica(p)
+        assert len(m) == 4 and not [a for a in p["avisos"] if "se repite un artista" in a], (semilla, p["avisos"])
+        nombres = [{x.strip().casefold() for x in " ".join(a.split()).split("/")} for _, a in m]
+        assert all(not (x & y) for x, y in zip(nombres, nombres[1:])), (semilla, m)       # a 30 min: dentro de los 60
+
+
+def test_artista_se_relaja_con_aviso_pero_la_cancion_no(host):
+    reloj_musica(host, 4)
+    pieza(host, "Uno", 1800, artist="Mismo")
+    pieza(host, "Dos", 1800, artist="Mismo")
+    regla(host, cancion_min=120, artista_min=60)
+    p = generador.proponer(host, cuando(9), 1, semilla=1)
+    assert sorted(t for t, _ in musica(p)) == ["Dos", "Uno"]                    # nunca repite la canción dentro de las 2 h
+    assert any(a.startswith("se repite un artista antes de 60 min por falta de piezas en espacio") for a in p["avisos"])
+    assert any(a.startswith("las reglas de no repetir") for a in p["avisos"])
+
+
+def test_historial_playlog_se_respeta(host):
+    reloj_musica(host, 2)
+    pieza(host, "Vieja", 1800, artist="Banda Vieja")
+    pieza(host, "Hermana", 1800, artist="Banda Vieja")
+    pieza(host, "Nueva", 1800, artist="Otra Banda")
+    pieza(host, "Pasada", 1800, artist="Banda Remota")
+    inicio_utc = cuando(9).astimezone(timezone.utc)                              # la propuesta empieza a las 09:00 locales
+    sonar_en(host, "Vieja", inicio_utc - timedelta(minutes=30))
+    sonar_en(host, "Pasada", inicio_utc - timedelta(minutes=60))                  # artista libre (60 min), pero la canción aún no
+    sonar_en(host, "Hermana", inicio_utc - timedelta(minutes=10), status="skipped")   # no sonó: no cuenta
+    regla(host, cancion_min=120, artista_min=60)
+    for semilla in range(8):
+        t = [x for x, _ in musica(generador.proponer(host, cuando(9), 1, semilla=semilla))]
+        # 09:00: «Vieja» sonó hace 30 min (canción y artista bloqueados, también su hermana), «Pasada» hace 60 (canción bloqueada)
+        # 09:30: la hermana ya puede (60 min de la artista); «Pasada» sigue bloqueada
+        assert t[0] == "Nueva" and "Vieja" not in t and "Pasada" not in t, t
+    regla(host, cancion_min=0, artista_min=0)
+    todo = {x for s in range(30) for x, _ in musica(generador.proponer(host, cuando(9), 1, semilla=s))}
+    assert {"Vieja", "Pasada"} <= todo                                           # sin reglas, el historial no pesa
+
+
+def test_historial_ilegible_no_rompe(host, monkeypatch):
+    reloj_musica(host, 1)
+    pieza(host, "Una", 1800)
+    host.db.execute("DROP TABLE playlog")
+    host.db.commit()
+    p = generador.proponer(host, cuando(9), 1, semilla=1)
+    assert [t for t, _ in musica(p)] == ["Una"]
+
+
+def test_top_respeta_la_ventana_de_cancion(host):
+    piezas = _top(host, 5, {n: True for n in range(1, 6)})
+    sonar_en(host, "Top 5", cuando(9).astimezone(timezone.utc) - timedelta(minutes=30))
+    regla(host, cancion_min=120)
+    p = generador.proponer(host, cuando(9), 1, semilla=1)
+    assert ids_de(p) == [piezas[n] for n in (4, 3, 2, 1)]
+    assert "la posición 5 del ranking «Top de prueba» ya sonó hace menos de 120 min: se omite" in p["avisos"]
+    regla(host, cancion_min=0)
+    assert ids_de(generador.proponer(host, cuando(9), 1, semilla=1)) == [piezas[n] for n in (5, 4, 3, 2, 1)]
+
+
+def test_panel_dibuja_las_reglas_de_repeticion(host):
+    arbol = dibujar(host)
+    forms = [n for n in arbol["children"] if n["t"] == "form"]
+    reglas = next(f for f in forms if f["command"] == "generador.reglas")
+    assert [(f["key"], f["kind"], f["value"]) for f in reglas["fields"]] == [("cancion_min", "text", 120), ("artista_min", "text", 60)]
+    t = textos(arbol)
+    assert "Reglas de repetición" in t and any(x and "hasta pasados 120 min" in x and "60 min" in x for x in t)
+    regla(host, cancion_min=0)
+    assert next(f for f in [n for n in dibujar(host)["children"] if n["t"] == "form"] if f["command"] == "generador.reglas")["fields"][0]["value"] == 0
+
+
+def test_migracion24_de_la_version_anterior(tmp_path):
+    ruta = tmp_path / "m23.db"
+    conn = sqlite3.connect(str(ruta))
+    conn.row_factory = sqlite3.Row
+    assert len(db.MIGRATIONS) >= 24 and db.MIGRATIONS[23] is generador_migracion()
+    for fn in db.MIGRATIONS[:23]:
+        fn(conn)
+    conn.execute("PRAGMA user_version = 23")
+    conn.commit()
+    conn.close()
+    copia = tmp_path / "copia.db"                                                  # la base real se copia antes de migrar
+    with sqlite3.connect(str(ruta)) as origen, sqlite3.connect(str(copia)) as destino:
+        origen.backup(destino)
+    nueva = db.connect(ruta)
+    assert db.version(nueva) == len(db.MIGRATIONS) >= 24
+    assert {r["name"] for r in nueva.execute("PRAGMA table_info(ajuste_programacion)")} == {"clave", "valor", "updated_at"}
+    assert nueva.execute("SELECT COUNT(*) FROM ajuste_programacion").fetchone()[0] == 0
+    nueva.close()
+    vieja = sqlite3.connect(str(copia))
+    assert vieja.execute("PRAGMA user_version").fetchone()[0] == 23
+    assert "ajuste_programacion" not in {r[0] for r in vieja.execute("SELECT name FROM sqlite_master")}
+    vieja.close()
+
+
+def generador_migracion():
+    from leonradio_core.estaciones.programacion import migraciones
+    return migraciones.m24_ajustes_programacion
+
+
+def test_hora_corta_adelanta_la_siguiente_en_el_reloj_real(host):
+    reloj_musica(host, 1)                                                        # el reloj dura 30 min: la cola sigue sin esperar la hora en punto
+    pieza(host, "Uno", 1800, artist="Mismo")
+    pieza(host, "Dos", 1800, artist="Mismo")
+    regla(host, cancion_min=0, artista_min=45)
+    p = generador.proponer(host, cuando(9), 2, semilla=1)
+    assert len(musica(p)) == 2 and any(a.startswith("se repite un artista antes de 45 min") for a in p["avisos"])   # 30 min reales, aunque 60 en el reloj
+    regla(host, artista_min=30)
+    p = generador.proponer(host, cuando(9), 2, semilla=1)
+    assert len(musica(p)) == 2 and not any("se repite un artista" in a for a in p["avisos"])
+
+
+def test_campo_vacio_no_guarda_cero_y_un_solo_aviso_de_reglas(host):
+    regla(host, cancion_min=45)
+    for vacio in ("", "   "):
+        assert err(host, "generador.reglas", cancion_min=vacio) == "escribe 0 si quieres desactivar la regla"
+    assert generador.reglas_de(host)["cancion_min"] == 45
+    run(host, "generador.reglas", cancion_min=" 0 ")
+    assert generador.reglas_de(host)["cancion_min"] == 0
+    reloj_musica(host, 4)
+    pieza(host, "Sola", 1800)
+    regla(host, cancion_min=120)
+    p = generador.proponer(host, cuando(9), 2, semilla=1)
+    avisos = [a for a in p["avisos"] if a.startswith("las reglas de no repetir")]
+    assert avisos == ["las reglas de no repetir (canción 120 min, artista 60 min) dejan espacios sin piezas: baja los minutos o agrega música"]
+    assert not any(a.startswith("sin piezas para música") for a in p["avisos"])
